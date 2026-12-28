@@ -3,8 +3,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { formatDuration } from '../../utils/formatDuration.js'
 import { formatShortDate } from '../../utils/dates.js'
 import { getYoutubeId } from '../../utils/youtube.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../../utils/api.js'
 
 function Movies() {
   const { token } = useAuth()
@@ -30,7 +29,7 @@ function Movies() {
   async function loadMovies() {
     setError('')
     try {
-      const res = await fetch(`${API_URL}/api/movies`)
+      const res = await apiFetch('/api/movies')
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to load movies')
       const normalized = (Array.isArray(data) ? data : []).map((m) => ({
@@ -91,11 +90,11 @@ function Movies() {
     try {
       const url =
         editingId !== null
-          ? `${API_URL}/api/movies/${editingId}`
-          : `${API_URL}/api/movies`
+          ? `/api/movies/${editingId}`
+          : '/api/movies'
       const method = editingId !== null ? 'PUT' : 'POST'
 
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -132,7 +131,7 @@ function Movies() {
     if (!window.confirm('Delete this movie?')) return
     setError('')
     try {
-      const res = await fetch(`${API_URL}/api/movies/${id}`, {
+      const res = await apiFetch(`/api/movies/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${getAuthToken()}` },
       })
@@ -159,7 +158,7 @@ function Movies() {
 
     setError('')
     try {
-      const res = await fetch(`${API_URL}/api/movies/${movie.id}`, {
+      const res = await apiFetch(`/api/movies/${movie.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

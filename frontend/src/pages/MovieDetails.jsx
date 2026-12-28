@@ -7,8 +7,8 @@ import {
   getNextDays, getDaysFrom, getMovieStage, isFutureShow, formatDateLabel,
 } from '../utils/dates.js'
 import { getYoutubeId } from '../utils/youtube.js'
+import { apiFetch } from '../utils/api.js'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const showtimes = ['10:00 AM', '1:30 PM', '5:00 PM', '8:30 PM']
 
 function MovieDetails() {
@@ -31,7 +31,7 @@ function MovieDetails() {
       setLoading(true)
       setError('')
       try {
-        const res = await fetch(`${API_URL}/api/movies/${id}`)
+        const res = await apiFetch(`/api/movies/${id}`)
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Movie not found')
 

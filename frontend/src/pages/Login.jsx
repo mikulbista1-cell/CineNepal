@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { GoogleLogin } from '@react-oauth/google'
 import { useAuth } from '../context/AuthContext.jsx'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../utils/api.js'
 
 function Login() {
   const { login } = useAuth()
@@ -20,7 +19,7 @@ function Login() {
     setError('')
     setLoading(true)
     try {
-      const res = await fetch(`${API_URL}/api/auth/google`, {
+      const res = await apiFetch('/api/auth/google', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ credential: credentialResponse.credential }),
@@ -42,7 +41,7 @@ function Login() {
     setError('')
     setLoading(true)
     try {
-      const res = await fetch(`${API_URL}/api/auth/login`, {
+      const res = await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -109,6 +108,11 @@ function Login() {
             {loading ? 'Logging in...' : 'Log in with Email'}
           </button>
         </form>
+
+        <p className="small mt-3 mb-0">
+          New to CineNepal?{' '}
+          <Link to="/register" state={location.state}>Create an account</Link>
+        </p>
       </div>
     </div>
   )

@@ -17,16 +17,38 @@ import {
   buildEsewaPayload,
   verifyEsewaResponse,
   buildSimulatedEsewaData,
+  parseEsewaAmount,
+  fetchEsewaStatus,
 } from './esewa.js'
 import { initiateKhaltiPayment, lookupKhaltiPayment } from './khalti.js'
+import { VALID_SHOWTIMES, parseShowDateTime, getShowError } from './showtime.js'
 
 const app = express()
 app.disable('x-powered-by')
 const PORT = process.env.PORT || 5000
-const FRONTEND_URL = process.env.CORS_ORIGIN || 'http://localhost:5173'
+// Websites allowed to call this API. CORS_ORIGIN may hold several, comma separated.
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean)
+
+// In development the Vite site may be opened by localhost or by this PC's Wi-Fi
+// address, which changes from network to network.
+const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}):(5173|4173)$/
+
+function isAllowedOrigin(origin) {
+  if (ALLOWED_ORIGINS.includes(origin)) return true
+  return process.env.NODE_ENV !== 'production' && DEV_ORIGIN.test(origin)
+}
+
+// The website address the customer is using, so payment gateways send them back to it
+function getSiteUrl(req) {
+  const origin = req.headers.origin
+  return origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0]
+}
 
 app.use(cors({
-  origin: FRONTEND_URL,
+  origin: (origin, done) => done(null, Boolean(origin) && isAllowedOrigin(origin)),
   credentials: true,
 }))
 app.use(express.json())
@@ -60,25 +82,17 @@ app.use((req, res, next) => {
 })
 
 // Reusable prepared statements & lightweight movies cache
-const stmtAllMovies = db.prepare('SELECT * FROM movies ORDER BY id ASC')
-const stmtMovieById = db.prepare('SELECT * FROM movies WHERE id = ?')
-const stmtTakenSeats = db.prepare(`
-  SELECT seats FROM bookings
+const stmtAllMovies = db.prepare('SELECT * FROM movies WHERE isActive = 1 ORDER BY id ASC')
+const stmtMovieById = db.prepare('SELECT * FROM movies WHERE id = ? AND isActive = 1')
+const stmtSeatHolders = db.prepare(`
+  SELECT bookingId, userId, status, seats FROM bookings
   WHERE movieId = ? AND showDate = ? AND showTime = ?
     AND (
       status = 'paid'
       OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
     )
 `)
-const stmtTakenSeatsExcluding = db.prepare(`
-  SELECT seats FROM bookings
-  WHERE movieId = ? AND showDate = ? AND showTime = ?
-    AND bookingId != ?
-    AND (
-      status = 'paid'
-      OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
-    )
-`)
+const stmtBookingById = db.prepare('SELECT * FROM bookings WHERE bookingId = ?')
 
 let moviesCache = null
 function getCachedMovies() {
@@ -94,7 +108,21 @@ function invalidateMoviesCache() {
 // ─── HELPERS ──────────────────────────────────────────────
 const VALID_ROWS = ['A', 'B', 'C', 'D', 'E']
 const GOLD_ROWS = new Set(['D', 'E'])
-const VALID_SHOWTIMES = ['10:00 AM', '1:30 PM', '5:00 PM', '8:30 PM']
+const HOLD_MINUTES = 10
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MIN_PASSWORD_LENGTH = 6
+
+function holdExpiry() {
+  return new Date(Date.now() + HOLD_MINUTES * 60 * 1000).toISOString()
+}
+
+function isText(value) {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
+}
 
 function formatBooking(row) {
   if (!row) return null
@@ -119,32 +147,47 @@ function calculateTotal(seats, is3D) {
   }, 0)
 }
 
-function parseShowDateTime(showDate, showTime) {
-  const match = String(showTime).trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i)
-  if (!match) return null
-  let hours = Number(match[1])
-  const minutes = Number(match[2])
-  const period = match[3].toUpperCase()
-  if (period === 'PM' && hours !== 12) hours += 12
-  if (period === 'AM' && hours === 12) hours = 0
-  const hh = String(hours).padStart(2, '0')
-  const mm = String(minutes).padStart(2, '0')
-  return new Date(`${showDate}T${hh}:${mm}:00`)
+// Bookings that currently occupy seats for one show
+function getSeatHolders(movieId, showDate, showTime) {
+  return stmtSeatHolders
+    .all(Number(movieId), showDate, showTime, new Date().toISOString())
+    .map(formatBooking)
 }
 
 function getTakenSeats(movieId, showDate, showTime, excludeBookingId = null) {
-  const nowIso = new Date().toISOString()
-  const rows = excludeBookingId
-    ? stmtTakenSeatsExcluding.all(Number(movieId), showDate, showTime, excludeBookingId, nowIso)
-    : stmtTakenSeats.all(Number(movieId), showDate, showTime, nowIso)
+  const holders = getSeatHolders(movieId, showDate, showTime)
+  return [...new Set(holders.filter((b) => b.bookingId !== excludeBookingId).flatMap((b) => b.seats))]
+}
 
-  const taken = new Set()
-  for (const r of rows) {
-    for (const s of JSON.parse(r.seats)) {
-      taken.add(s)
-    }
+// Checks shared by online and counter bookings. Sends the error itself and returns null.
+function readBookingRequest(req, res) {
+  const { movieId, showDate, seats } = req.body
+  const showTime = req.body.time || req.body.showTime
+
+  if (!movieId || !showDate || !showTime || !Array.isArray(seats) || seats.length === 0) {
+    res.status(400).json({ error: 'movieId, showDate, time, and seats are required' })
+    return null
   }
-  return Array.from(taken)
+
+  const normalizedSeats = [...new Set(seats.map((s) => String(s).trim().toUpperCase()))].sort()
+  if (!normalizedSeats.every(isValidSeat)) {
+    res.status(400).json({ error: 'Invalid seat code (allowed: A1–E8)' })
+    return null
+  }
+
+  const movie = stmtMovieById.get(Number(movieId))
+  if (!movie) {
+    res.status(404).json({ error: 'Movie not found' })
+    return null
+  }
+
+  const showError = getShowError(movie, showDate, showTime)
+  if (showError) {
+    res.status(400).json({ error: showError })
+    return null
+  }
+
+  return { movie, showDate, showTime, seats: normalizedSeats }
 }
 
 function ensureBookingPayable(booking, user, res) {
@@ -164,6 +207,12 @@ function ensureBookingPayable(booking, user, res) {
     return false
   }
 
+  const showStart = parseShowDateTime(booking.showDate, booking.showTime)
+  if (!showStart || showStart <= new Date()) {
+    res.status(400).json({ error: 'This show has already started, so it can no longer be paid for' })
+    return false
+  }
+
   const seats = JSON.parse(booking.seats)
   const taken = new Set(getTakenSeats(booking.movieId, booking.showDate, booking.showTime, booking.bookingId))
   const conflicts = seats.filter((s) => taken.has(s))
@@ -175,12 +224,70 @@ function ensureBookingPayable(booking, user, res) {
     return false
   }
 
-  const refreshedHold = new Date(Date.now() + 10 * 60 * 1000).toISOString()
   db.prepare('UPDATE bookings SET hold_expires_at = ? WHERE bookingId = ?').run(
-    refreshedHold,
+    holdExpiry(),
     booking.bookingId
   )
   return true
+}
+
+function recordPaymentAttempt(booking, gateway, transactionUuid) {
+  db.prepare(`
+    INSERT INTO payments (bookingId, gateway, transactionUuid, amount) VALUES (?, ?, ?, ?)
+  `).run(booking.bookingId, gateway, transactionUuid, booking.totalAmount)
+  db.prepare('UPDATE bookings SET transactionUuid = ?, paymentMethod = ? WHERE bookingId = ?').run(
+    transactionUuid,
+    gateway,
+    booking.bookingId
+  )
+}
+
+function findPayment(transactionUuid) {
+  return db.prepare('SELECT * FROM payments WHERE transactionUuid = ?').get(String(transactionUuid))
+}
+
+// Called once a gateway has confirmed the money. Safe to call twice (page refresh).
+function settlePayment(payment, refId, res) {
+  const booking = stmtBookingById.get(payment.bookingId)
+
+  if (payment.status !== 'completed') {
+    db.prepare(`
+      UPDATE payments SET status = 'completed', refId = ?, completed_at = datetime('now') WHERE id = ?
+    `).run(refId, payment.id)
+  }
+
+  // Refreshing the success page must never bring a cancelled or refunded ticket back
+  if (booking.status === 'cancelled' || booking.status === 'refunded') {
+    return res.status(409).json({ error: `This booking is already ${booking.status}` })
+  }
+
+  if (booking.status === 'pending') {
+    const seats = JSON.parse(booking.seats)
+    const taken = getTakenSeats(booking.movieId, booking.showDate, booking.showTime, booking.bookingId)
+    const seatsLost = seats.some((s) => taken.includes(s))
+
+    db.prepare(`
+      UPDATE bookings
+      SET status = ?, refId = ?, transactionUuid = ?, paymentMethod = ?, hold_expires_at = NULL
+      WHERE bookingId = ?
+    `).run(
+      seatsLost ? 'cancelled' : 'paid',
+      refId,
+      payment.transactionUuid,
+      payment.gateway,
+      booking.bookingId
+    )
+
+    if (seatsLost) {
+      return res.status(409).json({
+        error:
+          'Your payment arrived after the seat hold ended and the seats were sold. ' +
+          'The booking is cancelled and the cinema will refund you.',
+      })
+    }
+  }
+
+  res.json({ verified: true, booking: formatBooking(stmtBookingById.get(booking.bookingId)) })
 }
 
 // ─── HEALTH ───────────────────────────────────────────────
@@ -221,17 +328,28 @@ app.post('/api/auth/google', async (req, res) => {
 
 app.post('/api/auth/register', (req, res) => {
   const { name, email, password } = req.body
-  if (!name || !email || !password) {
+  if (!isText(name) || !isText(email) || !isText(password)) {
     return res.status(400).json({ error: 'Name, email, and password are required' })
   }
 
   const normalizedEmail = email.trim().toLowerCase()
+  if (!EMAIL_PATTERN.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address' })
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` })
+  }
+  // This form does not prove who owns the email, so it must not hand out admin access
+  if (isAdminEmail(normalizedEmail)) {
+    return res.status(403).json({ error: 'This email cannot be registered here. Use Google Sign-In.' })
+  }
+
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
   if (existing) {
     return res.status(409).json({ error: 'Email is already registered' })
   }
 
-  const role = isAdminEmail(normalizedEmail) ? 'admin' : 'user'
+  const role = 'user'
   const result = db.prepare(`
     INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)
   `).run(name.trim(), normalizedEmail, hashPassword(password), role)
@@ -243,7 +361,7 @@ app.post('/api/auth/register', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   const { email, password } = req.body
-  if (!email || !password) {
+  if (!isText(email) || !isText(password)) {
     return res.status(400).json({ error: 'Email and password are required' })
   }
 
@@ -276,11 +394,26 @@ app.get('/api/movies/:id', (req, res) => {
   res.json(formatMovie(movie))
 })
 
+function getMovieError({ title, duration, price, releaseDate, description, poster }) {
+  if (!isText(title) || !isText(description) || !isText(poster)) {
+    return 'Title, description, and poster are required'
+  }
+  if (!Number.isInteger(Number(duration)) || Number(duration) <= 0) {
+    return 'Duration must be a whole number of minutes'
+  }
+  if (!Number.isInteger(Number(price)) || Number(price) < 0) {
+    return 'Price must be a whole number'
+  }
+  if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
+    return 'Release date must look like YYYY-MM-DD'
+  }
+  return null
+}
+
 app.post('/api/movies', isAdmin, (req, res) => {
   const { title, duration, price = 400, releaseDate, description, poster, is3D, trailerUrl } = req.body
-  if (!title || !duration || !description || !poster) {
-    return res.status(400).json({ error: 'Missing required movie fields' })
-  }
+  const movieError = getMovieError({ title, duration, price, releaseDate, description, poster })
+  if (movieError) return res.status(400).json({ error: movieError })
 
   const result = db.prepare(`
     INSERT INTO movies (title, duration, price, releaseDate, description, poster, is3D, trailerUrl)
@@ -289,11 +422,11 @@ app.post('/api/movies', isAdmin, (req, res) => {
     title,
     Number(duration),
     Number(price),
-    releaseDate ?? null,
+    releaseDate || null,
     description,
     poster,
     is3D ? 1 : 0,
-    trailerUrl ?? null
+    trailerUrl || null
   )
 
   invalidateMoviesCache()
@@ -318,11 +451,14 @@ app.put('/api/movies/:id', isAdmin, (req, res) => {
   const is3D = req.body.is3D !== undefined ? (req.body.is3D ? 1 : 0) : existing.is3D
   const trailerUrl = hasTrailerUrl ? req.body.trailerUrl : existing.trailerUrl
 
+  const movieError = getMovieError({ title, duration, price, releaseDate, description, poster })
+  if (movieError) return res.status(400).json({ error: movieError })
+
   db.prepare(`
     UPDATE movies
     SET title = ?, duration = ?, price = ?, releaseDate = ?, description = ?, poster = ?, is3D = ?, trailerUrl = ?
     WHERE id = ?
-  `).run(title, Number(duration), Number(price), releaseDate, description, poster, is3D, trailerUrl, id)
+  `).run(title, Number(duration), Number(price), releaseDate || null, description, poster, is3D, trailerUrl || null, id)
 
   invalidateMoviesCache()
   const updated = stmtMovieById.get(id)
@@ -331,7 +467,8 @@ app.put('/api/movies/:id', isAdmin, (req, res) => {
 
 app.delete('/api/movies/:id', isAdmin, (req, res) => {
   const id = Number(req.params.id)
-  const result = db.prepare('DELETE FROM movies WHERE id = ?').run(id)
+  // Only hide the movie: its bookings and revenue history must stay
+  const result = db.prepare('UPDATE movies SET isActive = 0 WHERE id = ? AND isActive = 1').run(id)
   if (result.changes === 0) return res.status(404).json({ error: 'Movie not found' })
   invalidateMoviesCache()
   res.json({ deleted: true, id })
@@ -362,30 +499,43 @@ app.post('/api/bookings', verifyToken, (req, res) => {
     return res.status(403).json({ error: 'Admins cannot create customer bookings' })
   }
 
-  const { movieId, showDate, time, showTime, seats, paymentMethod = 'eSewa' } = req.body
-  const finalTime = time || showTime
+  const request = readBookingRequest(req, res)
+  if (!request) return
+  const { movie, showDate, showTime, seats } = request
+  const paymentMethod = req.body.paymentMethod === 'Khalti' ? 'Khalti' : 'eSewa'
 
-  if (!movieId || !showDate || !finalTime || !Array.isArray(seats) || seats.length === 0) {
-    return res.status(400).json({ error: 'movieId, showDate, time, and seats are required' })
-  }
-
-  const normalizedSeats = [...new Set(seats.map((s) => String(s).trim().toUpperCase()))]
-  if (!normalizedSeats.every(isValidSeat)) {
-    return res.status(400).json({ error: 'Invalid seat code (allowed: A1–E8)' })
-  }
-
-  const movie = db.prepare('SELECT * FROM movies WHERE id = ?').get(Number(movieId))
-  if (!movie) return res.status(404).json({ error: 'Movie not found' })
-
-  const taken = new Set(getTakenSeats(movie.id, showDate, finalTime))
-  const conflicts = normalizedSeats.filter((s) => taken.has(s))
+  const overlapping = getSeatHolders(movie.id, showDate, showTime).filter((b) =>
+    b.seats.some((s) => seats.includes(s))
+  )
+  const isOwnHold = (b) => b.status === 'pending' && b.userId === req.user.id
+  const conflicts = overlapping
+    .filter((b) => !isOwnHold(b))
+    .flatMap((b) => b.seats.filter((s) => seats.includes(s)))
   if (conflicts.length > 0) {
     return res.status(409).json({ error: 'One or more seats are already taken', conflicts })
   }
 
-  const totalAmount = calculateTotal(normalizedSeats, Boolean(movie.is3D))
+  // The customer came back from the payment page: carry on with the same booking
+  const sameBooking = overlapping.find((b) => [...b.seats].sort().join() === seats.join())
+  if (sameBooking) {
+    db.prepare('UPDATE bookings SET hold_expires_at = ?, paymentMethod = ? WHERE bookingId = ?').run(
+      holdExpiry(),
+      paymentMethod,
+      sameBooking.bookingId
+    )
+    return res.json(formatBooking(stmtBookingById.get(sameBooking.bookingId)))
+  }
+
+  // They changed their seats: let go of their own older hold
+  for (const old of overlapping) {
+    db.prepare('UPDATE bookings SET hold_expires_at = ? WHERE bookingId = ?').run(
+      new Date().toISOString(),
+      old.bookingId
+    )
+  }
+
+  const totalAmount = calculateTotal(seats, Boolean(movie.is3D))
   const bookingId = `CN-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
-  const holdExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
 
   db.prepare(`
     INSERT INTO bookings (
@@ -400,14 +550,14 @@ app.post('/api/bookings', verifyToken, (req, res) => {
     movie.id,
     movie.title,
     showDate,
-    finalTime,
-    JSON.stringify(normalizedSeats),
+    showTime,
+    JSON.stringify(seats),
     totalAmount,
     paymentMethod,
-    holdExpiresAt
+    holdExpiry()
   )
 
-  const created = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(bookingId)
+  const created = stmtBookingById.get(bookingId)
   res.status(201).json(formatBooking(created))
 })
 
@@ -422,7 +572,7 @@ app.get('/api/bookings/mine', verifyToken, (req, res) => {
 })
 
 app.get('/api/bookings/:id', verifyToken, (req, res) => {
-  const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(req.params.id)
+  const booking = stmtBookingById.get(req.params.id)
   if (!booking) return res.status(404).json({ error: 'Booking not found' })
 
   const isOwner = booking.userId === req.user.id || booking.userEmail === req.user.email
@@ -435,7 +585,7 @@ app.get('/api/bookings/:id', verifyToken, (req, res) => {
 })
 
 app.post('/api/bookings/:id/cancel', verifyToken, (req, res) => {
-  const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(req.params.id)
+  const booking = stmtBookingById.get(req.params.id)
   if (!booking) return res.status(404).json({ error: 'Booking not found' })
 
   const isOwner = booking.userId === req.user.id || booking.userEmail === req.user.email
@@ -456,7 +606,7 @@ app.post('/api/bookings/:id/cancel', verifyToken, (req, res) => {
   }
 
   db.prepare("UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE bookingId = ?").run(booking.bookingId)
-  const updated = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(booking.bookingId)
+  const updated = stmtBookingById.get(booking.bookingId)
   res.json(formatBooking(updated))
 })
 
@@ -467,6 +617,11 @@ app.post('/api/esewa/mock-pay', express.urlencoded({ extended: true }), (req, re
   }
 
   const { total_amount, transaction_uuid, product_code, success_url, failure_url } = req.body
+  const isOwnUrl = (url) => URL.canParse(url) && isAllowedOrigin(new URL(url).origin)
+  if (!isOwnUrl(success_url) || !isOwnUrl(failure_url)) {
+    return res.status(400).send('Invalid return address.')
+  }
+
   const encodedData = buildSimulatedEsewaData({
     totalAmount: total_amount,
     transactionUuid: transaction_uuid,
@@ -498,12 +653,12 @@ app.post('/api/esewa/mock-pay', express.urlencoded({ extended: true }), (req, re
           <div class="logo">eSewa</div>
           <div class="tag">Local Sandbox Fallback (HMAC-SHA256 Signed)</div>
           <div class="details">
-            <div><strong>Amount:</strong> Rs. ${total_amount}</div>
-            <div><strong>Transaction:</strong> ${transaction_uuid}</div>
-            <div><strong>Merchant:</strong> ${product_code}</div>
+            <div><strong>Amount:</strong> Rs. ${escapeHtml(total_amount)}</div>
+            <div><strong>Transaction:</strong> ${escapeHtml(transaction_uuid)}</div>
+            <div><strong>Merchant:</strong> ${escapeHtml(product_code)}</div>
           </div>
-          <a class="btn pay" href="${redirectSuccess}">Confirm &amp; Pay Rs. ${total_amount}</a>
-          <a class="btn cancel" href="${failure_url}">Cancel Payment</a>
+          <a class="btn pay" href="${escapeHtml(redirectSuccess)}">Confirm &amp; Pay Rs. ${escapeHtml(total_amount)}</a>
+          <a class="btn cancel" href="${escapeHtml(failure_url)}">Cancel Payment</a>
         </div>
       </body>
     </html>
@@ -514,51 +669,57 @@ app.post('/api/esewa/initiate', verifyToken, (req, res) => {
   const { bookingId } = req.body
   if (!bookingId) return res.status(400).json({ error: 'bookingId is required' })
 
-  const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(bookingId)
+  const booking = stmtBookingById.get(bookingId)
   if (!ensureBookingPayable(booking, req.user, res)) return
 
   const transactionUuid = `${bookingId}-${Date.now()}`
-  db.prepare("UPDATE bookings SET transactionUuid = ?, paymentMethod = 'eSewa' WHERE bookingId = ?").run(
-    transactionUuid,
-    bookingId
-  )
+  recordPaymentAttempt(booking, 'eSewa', transactionUuid)
+  const siteUrl = getSiteUrl(req)
 
   const payload = buildEsewaPayload({
     totalAmount: booking.totalAmount,
     transactionUuid,
-    successUrl: `${FRONTEND_URL}/success?gateway=esewa&bookingId=${bookingId}`,
-    failureUrl: `${FRONTEND_URL}/payment-failed?bookingId=${bookingId}`,
+    siteUrl,
+    successUrl: `${siteUrl}/success?gateway=esewa&bookingId=${bookingId}`,
+    failureUrl: `${siteUrl}/payment-failed?bookingId=${bookingId}`,
   })
 
   res.json(payload)
 })
 
-app.post('/api/esewa/verify', (req, res) => {
+app.post('/api/esewa/verify', async (req, res) => {
   const { data } = req.body
   if (!data) return res.status(400).json({ error: 'Missing eSewa data payload' })
 
+  let result
   try {
-    const { isValid, payload } = verifyEsewaResponse(data)
-    if (!isValid) return res.status(400).json({ error: 'Invalid eSewa signature' })
-
-    const booking = db
-      .prepare('SELECT * FROM bookings WHERE transactionUuid = ?')
-      .get(payload.transaction_uuid)
-    if (!booking) return res.status(404).json({ error: 'Booking not found for this transaction' })
-
-    if (payload.status === 'COMPLETE' && Number(payload.total_amount) === Number(booking.totalAmount)) {
-      db.prepare("UPDATE bookings SET status = 'paid', refId = ?, hold_expires_at = NULL WHERE bookingId = ?").run(
-        payload.transaction_code || null,
-        booking.bookingId
-      )
-      const updated = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(booking.bookingId)
-      return res.json({ verified: true, booking: formatBooking(updated) })
-    }
-
-    res.status(400).json({ verified: false, error: 'Payment not completed or amount mismatch' })
+    result = verifyEsewaResponse(data)
   } catch (err) {
-    res.status(400).json({ error: 'Failed to decode eSewa response', details: err.message })
+    return res.status(400).json({ error: 'Failed to decode eSewa response', details: err.message })
   }
+
+  const { isValid, payload } = result
+  if (!isValid) return res.status(400).json({ error: 'Invalid eSewa signature' })
+
+  const payment = findPayment(payload.transaction_uuid)
+  if (!payment) return res.status(404).json({ error: 'Booking not found for this transaction' })
+
+  if (payload.status !== 'COMPLETE' || parseEsewaAmount(payload.total_amount) !== payment.amount) {
+    return res.status(400).json({ verified: false, error: 'Payment not completed or amount mismatch' })
+  }
+
+  if (process.env.PAYMENT_SIMULATE !== 'true') {
+    const status = await fetchEsewaStatus({
+      totalAmount: payment.amount,
+      transactionUuid: payment.transactionUuid,
+    })
+    if (status && status !== 'COMPLETE') {
+      return res.status(400).json({ verified: false, status, error: 'eSewa has not completed this payment' })
+    }
+  }
+
+  // Read the payment again: another request may have settled it while we waited
+  settlePayment(findPayment(payment.transactionUuid), payload.transaction_code, res)
 })
 
 // ─── KHALTI PAYMENT ───────────────────────────────────────
@@ -566,27 +727,24 @@ app.post('/api/khalti/initiate', verifyToken, async (req, res) => {
   const { bookingId } = req.body
   if (!bookingId) return res.status(400).json({ error: 'bookingId is required' })
 
-  const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(bookingId)
+  const booking = stmtBookingById.get(bookingId)
   if (!ensureBookingPayable(booking, req.user, res)) return
 
+  const siteUrl = getSiteUrl(req)
   try {
     const khaltiData = await initiateKhaltiPayment({
       amountRs: booking.totalAmount,
       purchaseOrderId: booking.bookingId,
       purchaseOrderName: `${booking.movieTitle} (${booking.showDate} ${booking.showTime})`,
-      returnUrl: `${FRONTEND_URL}/success?gateway=khalti&bookingId=${booking.bookingId}`,
-      websiteUrl: FRONTEND_URL,
+      returnUrl: `${siteUrl}/success?gateway=khalti&bookingId=${booking.bookingId}`,
+      websiteUrl: siteUrl,
       customerInfo: {
         name: req.user.name || 'CineNepal Customer',
         email: req.user.email || 'customer@cinenepal.com',
       },
     })
 
-    db.prepare("UPDATE bookings SET transactionUuid = ?, paymentMethod = 'Khalti' WHERE bookingId = ?").run(
-      khaltiData.pidx,
-      booking.bookingId
-    )
-
+    recordPaymentAttempt(booking, 'Khalti', khaltiData.pidx)
     res.json({ pidx: khaltiData.pidx, payment_url: khaltiData.payment_url })
   } catch (err) {
     res.status(502).json({ error: 'Failed to initiate Khalti payment', details: err.message })
@@ -597,31 +755,27 @@ app.post('/api/khalti/verify', async (req, res) => {
   const { pidx } = req.body
   if (!pidx) return res.status(400).json({ error: 'pidx is required' })
 
-  const booking = db.prepare('SELECT * FROM bookings WHERE transactionUuid = ?').get(pidx)
-  if (!booking) return res.status(404).json({ error: 'Booking not found for this pidx' })
+  const payment = findPayment(pidx)
+  if (!payment) return res.status(404).json({ error: 'Booking not found for this pidx' })
 
+  let lookup
   try {
-    const lookup = await lookupKhaltiPayment(pidx)
-    const expectedPaisa = Math.round(Number(booking.totalAmount) * 100)
-
-    if (lookup.status === 'Completed' && !lookup.refunded && Number(lookup.total_amount) === expectedPaisa) {
-      db.prepare("UPDATE bookings SET status = 'paid', refId = ?, hold_expires_at = NULL WHERE bookingId = ?").run(
-        lookup.transaction_id || pidx,
-        booking.bookingId
-      )
-      const updated = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(booking.bookingId)
-      return res.json({ verified: true, booking: formatBooking(updated) })
-    }
-
-    res.status(400).json({ verified: false, status: lookup.status, error: 'Khalti payment not completed' })
+    lookup = await lookupKhaltiPayment(pidx)
   } catch (err) {
-    res.status(502).json({ error: 'Failed to verify Khalti payment', details: err.message })
+    return res.status(502).json({ error: 'Failed to verify Khalti payment', details: err.message })
   }
+
+  const expectedPaisa = Math.round(payment.amount * 100)
+  if (lookup.status !== 'Completed' || lookup.refunded || Number(lookup.total_amount) !== expectedPaisa) {
+    return res.status(400).json({ verified: false, status: lookup.status, error: 'Khalti payment not completed' })
+  }
+
+  settlePayment(findPayment(pidx), lookup.transaction_id || pidx, res)
 })
 
 // ─── ADMIN ────────────────────────────────────────────────
 app.get('/api/admin/stats', isAdmin, (req, res) => {
-  const movieCount = db.prepare('SELECT COUNT(*) as count FROM movies').get().count
+  const movieCount = db.prepare('SELECT COUNT(*) as count FROM movies WHERE isActive = 1').get().count
   const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
   const bookingCounts = db.prepare(`
     SELECT status, COUNT(*) as count FROM bookings GROUP BY status
@@ -649,7 +803,7 @@ app.get('/api/admin/bookings', isAdmin, (req, res) => {
 })
 
 app.patch('/api/admin/bookings/:id/refund', isAdmin, (req, res) => {
-  const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(req.params.id)
+  const booking = stmtBookingById.get(req.params.id)
   if (!booking) return res.status(404).json({ error: 'Booking not found' })
 
   if (booking.status !== 'cancelled') {
@@ -657,34 +811,24 @@ app.patch('/api/admin/bookings/:id/refund', isAdmin, (req, res) => {
   }
 
   db.prepare("UPDATE bookings SET status = 'refunded' WHERE bookingId = ?").run(booking.bookingId)
-  const updated = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(booking.bookingId)
+  const updated = stmtBookingById.get(booking.bookingId)
   res.json(formatBooking(updated))
 })
 
 // Optional: Counter Booking (walk-in cash booking with no user)
 app.post('/api/admin/bookings/counter', isAdmin, (req, res) => {
-  const { movieId, showDate, time, showTime, seats, customerName = 'Walk-in Customer' } = req.body
-  const finalTime = time || showTime
+  const request = readBookingRequest(req, res)
+  if (!request) return
+  const { movie, showDate, showTime, seats } = request
+  const customerName = isText(req.body.customerName) ? req.body.customerName.trim() : 'Walk-in Customer'
 
-  if (!movieId || !showDate || !finalTime || !Array.isArray(seats) || seats.length === 0) {
-    return res.status(400).json({ error: 'movieId, showDate, time, and seats are required' })
-  }
-
-  const normalizedSeats = [...new Set(seats.map((s) => String(s).trim().toUpperCase()))]
-  if (!normalizedSeats.every(isValidSeat)) {
-    return res.status(400).json({ error: 'Invalid seat code (allowed: A1–E8)' })
-  }
-
-  const movie = db.prepare('SELECT * FROM movies WHERE id = ?').get(Number(movieId))
-  if (!movie) return res.status(404).json({ error: 'Movie not found' })
-
-  const taken = new Set(getTakenSeats(movie.id, showDate, finalTime))
-  const conflicts = normalizedSeats.filter((s) => taken.has(s))
+  const taken = getTakenSeats(movie.id, showDate, showTime)
+  const conflicts = seats.filter((s) => taken.includes(s))
   if (conflicts.length > 0) {
     return res.status(409).json({ error: 'One or more seats are already taken', conflicts })
   }
 
-  const totalAmount = calculateTotal(normalizedSeats, Boolean(movie.is3D))
+  const totalAmount = calculateTotal(seats, Boolean(movie.is3D))
   const bookingId = `CN-CNT-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
 
   db.prepare(`
@@ -698,12 +842,12 @@ app.post('/api/admin/bookings/counter', isAdmin, (req, res) => {
     movie.id,
     movie.title,
     showDate,
-    finalTime,
-    JSON.stringify(normalizedSeats),
+    showTime,
+    JSON.stringify(seats),
     totalAmount
   )
 
-  const created = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(bookingId)
+  const created = stmtBookingById.get(bookingId)
   res.status(201).json(formatBooking(created))
 })
 
@@ -754,7 +898,24 @@ app.delete('/api/messages/:id', isAdmin, (req, res) => {
   res.json({ deleted: true, id })
 })
 
-app.listen(PORT, () => {
-  console.log(`CineNepal backend running at http://localhost:${PORT}`)
+// ─── ERRORS ───────────────────────────────────────────────
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' })
 })
 
+// Always answer with JSON and never show a stack trace to the browser
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err)
+  const status = err.status || 500
+  if (status >= 500) console.error(err)
+  res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server' : 'Invalid request' })
+})
+
+// The tests import the app and choose their own port
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`CineNepal backend running at http://localhost:${PORT}`)
+  })
+}
+
+export default app

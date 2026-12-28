@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../../utils/api.js'
 
 function Dashboard() {
   const { token } = useAuth()
@@ -14,7 +13,7 @@ function Dashboard() {
       setError('')
       try {
         const authToken = token || localStorage.getItem('token')
-        const res = await fetch(`${API_URL}/api/admin/stats`, {
+        const res = await apiFetch('/api/admin/stats', {
           headers: { Authorization: `Bearer ${authToken}` },
         })
         const data = await res.json()

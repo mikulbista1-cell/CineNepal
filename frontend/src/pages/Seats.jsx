@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { prices, getSeatType, getSeatPrice } from '../data/prices.js'
 import { formatDateLabel } from '../utils/dates.js'
+import { apiFetch } from '../utils/api.js'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const rows = ['A', 'B', 'C', 'D', 'E']
 const numbers = [1, 2, 3, 4, 5, 6, 7, 8]
 
@@ -27,11 +27,11 @@ function Seats() {
       setLoading(true)
       setError('')
       try {
-        const moviePromise = fetch(`${API_URL}/api/movies/${id}`)
+        const moviePromise = apiFetch(`/api/movies/${id}`)
         const seatsPromise =
           date && time
-            ? fetch(
-                `${API_URL}/api/seats?${new URLSearchParams({
+            ? apiFetch(
+                `/api/seats?${new URLSearchParams({
                   movieId: id,
                   showDate: date,
                   time,
@@ -43,11 +43,10 @@ function Seats() {
         if (!movieRes.ok) throw new Error('Movie not found')
         const movieData = await movieRes.json()
 
-        let taken = []
-        if (seatsRes && seatsRes.ok) {
-          const seatsData = await seatsRes.json()
-          taken = seatsData.takenSeats || []
-        }
+        if (!seatsRes) throw new Error('Please choose a date and showtime first')
+        const seatsData = await seatsRes.json()
+        if (!seatsRes.ok) throw new Error(seatsData.error || 'Could not load the seats')
+        const taken = seatsData.takenSeats || []
 
         if (!ignore) {
           setMovie(movieData)

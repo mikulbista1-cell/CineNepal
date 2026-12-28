@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import MovieCard from '../components/MovieCard.jsx'
 import HeroSlider from '../components/HeroSlider.jsx'
 import { getNextDays, getMovieStage } from '../utils/dates.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../utils/api.js'
 
 function Home() {
   const days = useMemo(() => getNextDays(4), [])
@@ -19,7 +18,7 @@ function Home() {
     async function loadMovies() {
       setError('')
       try {
-        const res = await fetch(`${API_URL}/api/movies`)
+        const res = await apiFetch('/api/movies')
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Failed to load movies')
         const normalized = (Array.isArray(data) ? data : []).map((m) => ({

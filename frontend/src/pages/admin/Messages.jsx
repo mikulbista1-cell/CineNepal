@@ -1,16 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-
-function formatDate(dateStr) {
-  if (!dateStr) return '-'
-  const normalized =
-    dateStr.includes('T') || dateStr.endsWith('Z')
-      ? dateStr
-      : dateStr.replace(' ', 'T') + 'Z'
-  return new Date(normalized).toLocaleString()
-}
+import { parseServerDate } from '../../utils/dates.js'
+import { apiFetch } from '../../utils/api.js'
 
 function Messages() {
   const { token } = useAuth()
@@ -24,7 +15,7 @@ function Messages() {
       setError('')
       try {
         const authToken = token || localStorage.getItem('token')
-        const res = await fetch(`${API_URL}/api/messages`, {
+        const res = await apiFetch('/api/messages', {
           headers: { Authorization: `Bearer ${authToken}` },
         })
         const data = await res.json()
@@ -47,7 +38,7 @@ function Messages() {
     setDeletingId(id)
     try {
       const authToken = token || localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/api/messages/${id}`, {
+      const res = await apiFetch(`/api/messages/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       })
@@ -95,7 +86,7 @@ function Messages() {
                   <a href={`mailto:${m.email}`}>{m.email}</a>
                 </td>
                 <td style={{ whiteSpace: 'pre-wrap' }}>{m.message}</td>
-                <td className="text-nowrap">{formatDate(m.created_at)}</td>
+                <td className="text-nowrap">{parseServerDate(m.created_at).toLocaleString()}</td>
                 <td className="text-nowrap">
                   <button
                     type="button"

@@ -15,14 +15,13 @@ export function generateEsewaSignature(totalAmount, transactionUuid, productCode
     .digest('base64')
 }
 
-export function buildEsewaPayload({ totalAmount, transactionUuid, successUrl, failureUrl }) {
+export function buildEsewaPayload({ totalAmount, transactionUuid, successUrl, failureUrl, siteUrl }) {
   const amountStr = String(totalAmount)
   const productCode = ESEWA_CONFIG.productCode
   const signature = generateEsewaSignature(amountStr, transactionUuid, productCode)
 
   const isSimulated = process.env.PAYMENT_SIMULATE === 'true'
-  const backendUrl = process.env.BACKEND_URL || 'http://localhost:5000'
-  const formUrl = isSimulated ? `${backendUrl}/api/esewa/mock-pay` : ESEWA_CONFIG.formUrl
+  const formUrl = isSimulated ? `${siteUrl}/api/esewa/mock-pay` : ESEWA_CONFIG.formUrl
 
   return {
     formUrl,
@@ -62,18 +61,50 @@ export function buildSimulatedEsewaData({ totalAmount, transactionUuid, productC
   return Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64')
 }
 
+// The payment request we send out is signed too. If we accepted a reply that signs
+// only those request fields, a user could copy that signature, add
+// status: 'COMPLETE' and get a free ticket. So the reply must sign all of these.
+const REQUIRED_SIGNED_FIELDS = [
+  'transaction_code', 'status', 'total_amount', 'transaction_uuid', 'product_code',
+]
+
 export function verifyEsewaResponse(base64Data) {
-  const decoded = Buffer.from(base64Data, 'base64').toString('utf-8')
+  const decoded = Buffer.from(String(base64Data), 'base64').toString('utf-8')
   const payload = JSON.parse(decoded)
 
-  const fields = (payload.signed_field_names || '').split(',').map((f) => f.trim()).filter(Boolean)
+  const fields = String(payload.signed_field_names || '').split(',').map((f) => f.trim()).filter(Boolean)
   const message = fields.map((field) => `${field}=${payload[field]}`).join(',')
 
-  const expectedSignature = crypto
-    .createHmac('sha256', ESEWA_CONFIG.secretKey)
-    .update(message)
-    .digest('base64')
+  const expected = crypto.createHmac('sha256', ESEWA_CONFIG.secretKey).update(message).digest()
+  const received = Buffer.from(String(payload.signature || ''), 'base64')
 
-  const isValid = expectedSignature === payload.signature
+  const isValid =
+    REQUIRED_SIGNED_FIELDS.every((f) => fields.includes(f)) &&
+    payload.product_code === ESEWA_CONFIG.productCode &&
+    received.length === expected.length &&
+    crypto.timingSafeEqual(received, expected)
+
   return { isValid, payload }
+}
+
+// eSewa writes amounts of 1000 and above with a comma, e.g. "1,000.0"
+export function parseEsewaAmount(value) {
+  return Number(String(value).replace(/,/g, ''))
+}
+
+// Asks eSewa directly for the transaction status.
+// Returns null when eSewa cannot be reached; the signature check still applies then.
+export async function fetchEsewaStatus({ totalAmount, transactionUuid }) {
+  const url = new URL(ESEWA_CONFIG.statusUrl)
+  url.searchParams.set('product_code', ESEWA_CONFIG.productCode)
+  url.searchParams.set('total_amount', String(totalAmount))
+  url.searchParams.set('transaction_uuid', transactionUuid)
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
+    if (!res.ok) return null
+    const data = await res.json()
+    return data.status || null
+  } catch {
+    return null
+  }
 }

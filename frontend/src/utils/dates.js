@@ -1,6 +1,5 @@
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export const WINDOW_DAYS = 4
 export const PREBOOK_LIMIT = 4
 
 function toKey(d) {
@@ -35,6 +34,11 @@ export function getDaysFrom(startKey, count = 4) {
 
 export function getNextDays(count = 4) {
   return getDaysFrom(dateAfter(0), count)
+}
+
+// The server stores created_at in UTC without saying so ("2026-12-28 15:20:00")
+export function parseServerDate(value) {
+  return new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z')
 }
 
 export function formatDateLabel(key) {

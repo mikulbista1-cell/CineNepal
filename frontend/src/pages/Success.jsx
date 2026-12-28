@@ -1,22 +1,18 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useSearchParams, Link } from 'react-router-dom'
+import { useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { formatDateLabel } from '../utils/dates.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../utils/api.js'
 
 function Success() {
-  const { state } = useLocation()
   const [searchParams] = useSearchParams()
   const { token } = useAuth()
 
-  const [booking, setBooking] = useState(state || null)
-  const [loading, setLoading] = useState(!state)
+  const [booking, setBooking] = useState(null)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (state) return
-
     // eSewa sometimes appends "?data=..." onto an existing query string
     const rawSearch = window.location.search
     const gateway = searchParams.get('gateway')
@@ -36,7 +32,7 @@ function Success() {
         let verifiedBooking = null
 
         if (esewaData) {
-          const res = await fetch(`${API_URL}/api/esewa/verify`, {
+          const res = await apiFetch('/api/esewa/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ data: esewaData }),
@@ -46,7 +42,7 @@ function Success() {
           verifiedBooking = result.booking || result
         } else if (pidx || gateway === 'khalti') {
           if (!pidx) throw new Error('Missing Khalti payment reference (pidx).')
-          const res = await fetch(`${API_URL}/api/khalti/verify`, {
+          const res = await apiFetch('/api/khalti/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ pidx }),
@@ -59,7 +55,7 @@ function Success() {
         // Fallback: fetch full booking details if verify only returned a status message
         if ((!verifiedBooking || !verifiedBooking.movieTitle) && bookingId) {
           const authToken = token || localStorage.getItem('token')
-          const res = await fetch(`${API_URL}/api/bookings/${bookingId}`, {
+          const res = await apiFetch(`/api/bookings/${bookingId}`, {
             headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
           })
           if (res.ok) {
@@ -72,6 +68,11 @@ function Success() {
           throw new Error('No payment information found in URL.')
         }
 
+        // Opening this page by hand must not show a ticket that was never paid
+        if (verifiedBooking.status !== 'paid') {
+          throw new Error('This booking has not been paid.')
+        }
+
         setBooking(verifiedBooking)
       } catch (err) {
         setError(err.message)
@@ -81,7 +82,7 @@ function Success() {
     }
 
     verifyPayment()
-  }, [state, searchParams, token])
+  }, [searchParams, token])
 
   if (loading) {
     return (
@@ -118,12 +119,9 @@ function Success() {
     )
   }
 
-  const title = booking.movieTitle || booking.title
-  const showDate = booking.showDate || booking.date
-  const showTime = booking.showTime || booking.time
-  const seats = Array.isArray(booking.seats) ? booking.seats : []
-  const amount = booking.totalAmount ?? booking.total
-  const method = booking.paymentMethod || (booking.method === 'esewa' ? 'eSewa' : 'Khalti')
+  const {
+    movieTitle: title, showDate, showTime, seats, totalAmount: amount, paymentMethod: method,
+  } = booking
 
   return (
     <div className="container mt-4" style={{ maxWidth: '500px' }}>

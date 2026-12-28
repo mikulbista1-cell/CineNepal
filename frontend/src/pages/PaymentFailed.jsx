@@ -3,8 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { formatDateLabel } from '../utils/dates.js'
 import { startPayment } from '../utils/payment.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../utils/api.js'
 
 function PaymentFailed() {
   const [searchParams] = useSearchParams()
@@ -24,7 +23,7 @@ function PaymentFailed() {
     async function loadBooking() {
       try {
         const authToken = token || localStorage.getItem('token')
-        const res = await fetch(`${API_URL}/api/bookings/${encodeURIComponent(bookingId)}`, {
+        const res = await apiFetch(`/api/bookings/${encodeURIComponent(bookingId)}`, {
           headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
         })
         const data = await res.json()
@@ -69,11 +68,17 @@ function PaymentFailed() {
   return (
     <div className="container mt-4" style={{ maxWidth: '560px' }}>
       <div className="alert alert-warning">
-        <h4 className="mb-1">Payment was cancelled</h4>
+        <h4 className="mb-1">
+          {booking && booking.status !== 'pending'
+            ? `This booking is ${booking.status}`
+            : 'Payment was not completed'}
+        </h4>
         <p className="mb-0">
           {booking?.status === 'pending'
             ? 'Your booking is still pending. You can retry payment now using eSewa or Khalti.'
-            : 'No payment was completed.'}
+            : booking
+              ? 'There is nothing to pay for this booking.'
+              : 'No payment was completed.'}
         </p>
       </div>
 

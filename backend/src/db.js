@@ -3,12 +3,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hashPassword } from './auth.js'
+import { dateAfter } from './showtime.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const dataDir = path.join(__dirname, '..', 'data')
-const dbPath = path.join(dataDir, 'cinenepal.db')
+// DB_PATH lets the automated tests use their own throw-away database
+const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'cinenepal.db')
 
-fs.mkdirSync(dataDir, { recursive: true })
+if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true })
 
 export const db = new DatabaseSync(dbPath)
 
@@ -19,12 +20,6 @@ db.exec(`
   PRAGMA busy_timeout = 5000;
   PRAGMA temp_store = MEMORY;
 `)
-
-function dateAfter(days) {
-  const d = new Date()
-  d.setDate(d.getDate() + days)
-  return d.toISOString().split('T')[0]
-}
 
 // 1. Create tables
 db.exec(`
@@ -48,6 +43,7 @@ db.exec(`
     poster TEXT NOT NULL,
     is3D INTEGER NOT NULL DEFAULT 0,
     trailerUrl TEXT,
+    isActive INTEGER NOT NULL DEFAULT 1,
     created_at TEXT DEFAULT (datetime('now'))
   );
 
@@ -70,7 +66,21 @@ db.exec(`
     hold_expires_at TEXT,
     created_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (userId) REFERENCES users(id) ON DELETE SET NULL,
-    FOREIGN KEY (movieId) REFERENCES movies(id) ON DELETE CASCADE
+    FOREIGN KEY (movieId) REFERENCES movies(id) ON DELETE RESTRICT
+  );
+
+  -- One row per payment attempt, so retrying never loses an earlier transaction
+  CREATE TABLE IF NOT EXISTS payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bookingId TEXT NOT NULL,
+    gateway TEXT NOT NULL,
+    transactionUuid TEXT UNIQUE NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'initiated',
+    refId TEXT,
+    created_at TEXT DEFAULT (datetime('now')),
+    completed_at TEXT,
+    FOREIGN KEY (bookingId) REFERENCES bookings(bookingId) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS messages (
@@ -89,6 +99,7 @@ const migrations = [
   'ALTER TABLE bookings ADD COLUMN userId INTEGER',
   "ALTER TABLE bookings ADD COLUMN source TEXT NOT NULL DEFAULT 'online'",
   'ALTER TABLE bookings ADD COLUMN hold_expires_at TEXT',
+  'ALTER TABLE movies ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1',
 ]
 
 for (const sql of migrations) {
@@ -99,12 +110,21 @@ for (const sql of migrations) {
   }
 }
 
+// Give bookings made before the payments table existed their payment row
+db.exec(`
+  INSERT OR IGNORE INTO payments (bookingId, gateway, transactionUuid, amount, status, refId)
+  SELECT bookingId, COALESCE(paymentMethod, 'eSewa'), transactionUuid, totalAmount,
+         CASE WHEN status = 'pending' THEN 'initiated' ELSE 'completed' END, refId
+  FROM bookings WHERE transactionUuid IS NOT NULL
+`)
+
 // Indexes for fast seat lookups, user bookings, payment verification, and admin views
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_bookings_show ON bookings (movieId, showDate, showTime, status);
   CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON bookings (userId);
   CREATE INDEX IF NOT EXISTS idx_bookings_user_email ON bookings (userEmail);
   CREATE INDEX IF NOT EXISTS idx_bookings_tx ON bookings (transactionUuid);
+  CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments (bookingId);
   CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings (status);
   CREATE INDEX IF NOT EXISTS idx_bookings_created ON bookings (created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_messages_created ON messages (created_at DESC);
@@ -146,15 +166,13 @@ if (!existingAdmin) {
   db.prepare(`
     INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, 'admin')
   `).run('CineNepal Admin', adminEmail, hashPassword(adminPassword))
-  console.log(`Seeded admin account: ${adminEmail} / ${adminPassword}`)
+  console.log(`Seeded admin account: ${adminEmail}`)
 }
 
 export function formatMovie(row) {
   if (!row) return null
-  return {
-    ...row,
-    is3D: Boolean(row.is3D),
-  }
+  const { isActive, ...movie } = row
+  return { ...movie, is3D: Boolean(row.is3D) }
 }
 
 console.log(`SQLite database ready at ${dbPath}`)

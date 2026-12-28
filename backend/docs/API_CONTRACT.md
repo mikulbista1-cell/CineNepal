@@ -13,6 +13,8 @@
   * **2D:** Rows `A`–`C` (Standard) = `400`, Rows `D`–`E` (Gold) = `500`
   * **3D:** Rows `A`–`C` (Standard) = `450`, Rows `D`–`E` (Gold) = `550`
 * **Booking Statuses:** `pending` | `paid` | `cancelled` | `refunded` (bookings are never deleted).
+* **Bookable Shows:** the show must not have started and must be within 4 days (today included). A movie that releases within 4 days can be pre-booked for its first 4 days. Anything else returns `400`. All times are Nepal time (UTC+5:45).
+* **Errors:** always JSON, `{ error }`.
 * **Seat Hold:** `POST /api/bookings` holds seats for **10 minutes** (`hold_expires_at`). Expired holds are automatically ignored by `GET /api/seats` and seat conflict checks.
 
 ---
@@ -28,7 +30,7 @@
 | Method | Endpoint | Auth | Body / Response |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/auth/google` | Public | **Body:** `{ credential }` (or `{ idToken }`) → **200:** `{ user, token }` |
-| `POST` | `/api/auth/register` | Public | **Body:** `{ name, email, password }` → **201:** `{ user, token }` |
+| `POST` | `/api/auth/register` | Public | **Body:** `{ name, email, password }` → **201:** `{ user, token }`. Password needs 6+ characters. Emails in `ADMIN_EMAILS` get `403` (they must use Google). |
 | `POST` | `/api/auth/login` | Public | **Body:** `{ email, password }` → **200:** `{ user, token }` |
 | `GET` | `/api/auth/me` | JWT | **200:** `{ user }` |
 
@@ -43,7 +45,7 @@
 | `GET` | `/api/movies/:id` | Public | Single movie object (`404` if missing) |
 | `POST` | `/api/movies` | Admin | **Body:** `{ title, duration, price?, releaseDate?, description, poster, is3D?, trailerUrl? }` → **201** |
 | `PUT` | `/api/movies/:id` | Admin | Partial/full movie fields. Sending `releaseDate: null` or `trailerUrl: null` clears the field. |
-| `DELETE` | `/api/movies/:id` | Admin | `{ deleted: true, id }` |
+| `DELETE` | `/api/movies/:id` | Admin | `{ deleted: true, id }`. The movie is hidden (`isActive = 0`), so its bookings and revenue are kept. |
 
 **Movie Object Shape:**
 
@@ -74,7 +76,7 @@
 ## 5. Bookings
 | Method | Endpoint | Auth | Notes |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/bookings` | Customer JWT | **Body:** `{ movieId, showDate, time, seats, paymentMethod? }`. Calculates `totalAmount` server-side. Returns `403` for admins, `409` if any seat is taken. |
+| `POST` | `/api/bookings` | Customer JWT | **Body:** `{ movieId, showDate, time, seats, paymentMethod? }`. Calculates `totalAmount` server-side. Returns `403` for admins, `409` if any seat is taken. If the customer already holds exactly these seats, that booking is returned again (`200`); if they hold some of them, the old hold is released. |
 | `GET` | `/api/bookings/mine` | Customer JWT | Returns logged-in user's bookings, excluding `refunded`. |
 | `GET` | `/api/bookings/:id` | Owner or Admin | Single booking by `bookingId`. |
 | `POST` | `/api/bookings/:id/cancel` | Owner JWT | Only allowed when `status === 'paid'` and showtime is >= 3 hours away. Sets `status = 'cancelled'` and frees seats. |
@@ -107,11 +109,13 @@
 | Method | Endpoint | Auth | Body / Response |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/esewa/initiate` | JWT | **Body:** `{ bookingId }` → **200:** `{ formUrl, fields }` (submit via HTML form POST to eSewa sandbox) |
-| `POST` | `/api/esewa/verify` | Public | **Body:** `{ data }` (Base64 `?data=` query param from eSewa return) → verifies HMAC-SHA256 & amount, marks booking `paid` |
+| `POST` | `/api/esewa/verify` | Public | **Body:** `{ data }` (Base64 `?data=` query param from eSewa return) → verifies HMAC-SHA256, the signed fields & amount (and asks eSewa's status API when not simulated), marks booking `paid` |
 | `POST` | `/api/khalti/initiate` | JWT | **Body:** `{ bookingId }` → **200:** `{ pidx, payment_url }` |
 | `POST` | `/api/khalti/verify` | Public | **Body:** `{ pidx }` → verifies via Khalti `/epayment/lookup/`, marks booking `paid` |
 
-*Redirect URLs point to `http://localhost:5173/success?gateway=esewa|khalti&bookingId=...`.*
+*Redirect URLs point to `/success?gateway=esewa|khalti&bookingId=...` on the website address the customer is using.*
+
+*Every attempt is saved in the `payments` table, so a payment made in an older tab still counts. Verifying twice is safe. A `cancelled` or `refunded` booking never becomes `paid` again (`409`). If the hold ended and someone else bought the seats, the late booking becomes `cancelled` (`409`) so the admin can refund it.*
 
 ---
 
@@ -128,13 +132,14 @@
 ## 8. Contact
 | Method | Endpoint | Auth | Body / Response |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/contact` | Public | **Body:** `{ name, email, subject?, message }` → **201** |
+| `POST` | `/api/contact` | JWT | **Body:** `{ subject?, message }` → **201** (name and email come from the account) |
 | `GET` | `/api/messages` | Admin | Lists all contact messages (newest first) |
+| `DELETE` | `/api/messages/:id` | Admin | `{ deleted: true, id }` |
 
 ---
 
 ## Change Log (Differences from Initial Brief)
 1. **SQLite Driver:** Uses Node.js built-in `node:sqlite` (`DatabaseSync`) instead of `better-sqlite3` to avoid native C++ build tool issues on Windows. The SQLite database file (`backend/data/cinenepal.db`) is standard SQLite.
 2. **Field Naming:** Uses camelCase JSON fields (`is3D`, `releaseDate`, `trailerUrl`, `bookingId`, `showDate`, `showTime`, `totalAmount`, `paymentMethod`) to match the existing React frontend, while `POST /api/bookings` accepts either `time` or `showTime`.
-3. **Extra Local Auth Routes:** Kept `POST /api/auth/register` and `POST /api/auth/login` alongside `POST /api/auth/google` so endpoints can be tested locally without needing a live Google OAuth token.
+3. **Extra Local Auth Routes:** Kept `POST /api/auth/register` and `POST /api/auth/login` alongside `POST /api/auth/google` so customers can sign up without a Google account.
 4. **Khalti Sandbox URL:** Uses Khalti's current sandbox base URL `https://dev.khalti.com/api/v2`.

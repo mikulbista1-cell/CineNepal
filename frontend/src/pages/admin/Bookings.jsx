@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { formatDateLabel } from '../../utils/dates.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { formatDateLabel, parseServerDate } from '../../utils/dates.js'
+import { apiFetch } from '../../utils/api.js'
 
 function badgeClass(status) {
   if (status === 'paid') return 'badge text-bg-success'
@@ -21,7 +20,7 @@ function Bookings() {
     setError('')
     try {
       const authToken = token || localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/api/admin/bookings`, {
+      const res = await apiFetch('/api/admin/bookings', {
         headers: { Authorization: `Bearer ${authToken}` },
       })
       const data = await res.json()
@@ -44,7 +43,7 @@ function Bookings() {
     }
     try {
       const authToken = token || localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/api/admin/bookings/${booking.bookingId}/refund`, {
+      const res = await apiFetch(`/api/admin/bookings/${booking.bookingId}/refund`, {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${authToken}` },
       })
@@ -90,7 +89,7 @@ function Bookings() {
               <td>
                 <span className={badgeClass(b.status)}>{b.status}</span>
               </td>
-              <td>{b.created_at ? new Date(b.created_at).toLocaleDateString() : '-'}</td>
+              <td>{b.created_at ? parseServerDate(b.created_at).toLocaleDateString() : '-'}</td>
               <td className="text-end text-nowrap">
                 {b.status === 'cancelled' && (
                   <button

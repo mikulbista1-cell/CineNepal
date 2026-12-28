@@ -3,8 +3,7 @@ import { useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { formatDateLabel } from '../utils/dates.js'
 import { startPayment } from '../utils/payment.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../utils/api.js'
 
 function Checkout() {
   const { state } = useLocation()
@@ -37,7 +36,7 @@ function Checkout() {
 
       // 1. Create pending booking only once (reuse it if retrying payment)
       if (!bookingId) {
-        const bookingRes = await fetch(`${API_URL}/api/bookings`, {
+        const bookingRes = await apiFetch('/api/bookings', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -73,7 +72,17 @@ function Checkout() {
     <div className="container mt-4" style={{ maxWidth: '600px' }}>
       <h3 className="mb-3">Checkout</h3>
 
-      {error && <div className="alert alert-danger">{error}</div>}
+      {error && (
+        <div className="alert alert-danger">
+          {error}{' '}
+          <Link
+            className="alert-link"
+            to={`/seats/${state.movieId}?${new URLSearchParams({ date: state.date, time: state.time })}`}
+          >
+            Choose seats again
+          </Link>
+        </div>
+      )}
 
       <div className="card p-3 mb-4">
         <h5>Order summary</h5>

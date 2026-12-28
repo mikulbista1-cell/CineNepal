@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
-import { formatDateLabel, getShowDateTime } from '../utils/dates.js'
+import { formatDateLabel, getShowDateTime, parseServerDate } from '../utils/dates.js'
 import { canCancel, CANCEL_HOURS } from '../utils/cancel.js'
 import { startPayment } from '../utils/payment.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from '../utils/api.js'
 
 function isPast(booking) {
   if (!booking.showDate || !booking.showTime) return false
@@ -30,7 +29,7 @@ function MyBookings() {
     setError('')
     try {
       const authToken = token || localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/api/bookings/mine`, {
+      const res = await apiFetch('/api/bookings/mine', {
         headers: { Authorization: `Bearer ${authToken}` },
       })
       const data = await res.json()
@@ -51,7 +50,7 @@ function MyBookings() {
     if (!window.confirm('Cancel this ticket? This cannot be undone.')) return
     try {
       const authToken = token || localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/api/bookings/${booking.bookingId}/cancel`, {
+      const res = await apiFetch(`/api/bookings/${booking.bookingId}/cancel`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },
       })
@@ -97,7 +96,7 @@ function MyBookings() {
               Rs. {b.totalAmount} with {b.paymentMethod || 'eSewa'}
             </p>
             <p className="text-muted small mb-2">
-              {b.bookingId} · {b.created_at ? new Date(b.created_at).toLocaleDateString() : '-'}
+              {b.bookingId} · {b.created_at ? parseServerDate(b.created_at).toLocaleDateString() : '-'}
             </p>
 
             {b.status === 'cancelled' ? (

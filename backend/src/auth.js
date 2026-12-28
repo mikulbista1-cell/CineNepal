@@ -2,7 +2,12 @@ import crypto from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { OAuth2Client } from 'google-auth-library'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'cinenepal_dev_secret_change_me'
+// Never fall back to a secret that is visible in the source code: anyone could
+// sign their own admin token with it.
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex')
+if (!process.env.JWT_SECRET) {
+  console.warn('JWT_SECRET is not set: using a random one, so logins end when the server restarts.')
+}
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
 
 export function hashPassword(password) {
@@ -33,6 +38,9 @@ export async function verifyGoogleToken(idToken) {
     audience: process.env.GOOGLE_CLIENT_ID,
   })
   const payload = ticket.getPayload()
+  if (!payload.email || !payload.email_verified) {
+    throw new Error('Google account has no verified email')
+  }
   return {
     name: payload.name || payload.email.split('@')[0],
     email: payload.email.trim().toLowerCase(),
@@ -72,6 +80,3 @@ export function isAdmin(req, res, next) {
     next()
   })
 }
-
-export const requireAuth = verifyToken
-export const requireAdmin = isAdmin

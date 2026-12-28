@@ -9,6 +9,8 @@ import Home from './pages/Home.jsx'
 const MovieDetails = lazy(() => import('./pages/MovieDetails.jsx'))
 const Seats = lazy(() => import('./pages/Seats.jsx'))
 const Login = lazy(() => import('./pages/Login.jsx'))
+const Register = lazy(() => import('./pages/Register.jsx'))
+const NotFound = lazy(() => import('./pages/NotFound.jsx'))
 const Checkout = lazy(() => import('./pages/Checkout.jsx'))
 const Success = lazy(() => import('./pages/Success.jsx'))
 const PaymentFailed = lazy(() => import('./pages/PaymentFailed.jsx'))
@@ -30,6 +32,7 @@ function App() {
           <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/prices" element={<Prices />} />
           <Route path="/movie/:id" element={<MovieDetails />} />
@@ -86,6 +89,7 @@ function App() {
             <Route path="movies" element={<Movies />} />
             <Route path="messages" element={<Messages />} />
           </Route>
+          <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
       </main>

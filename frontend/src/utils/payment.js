@@ -1,4 +1,10 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { apiFetch } from './api.js'
+
+// Pressing Back on the payment page can restore our page frozen on
+// "Redirecting...". Reload it so the buttons work again.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) window.location.reload()
+})
 
 export async function startPayment({ bookingId, method, token }) {
   const authToken = token || localStorage.getItem('token')
@@ -7,7 +13,7 @@ export async function startPayment({ bookingId, method, token }) {
   }
 
   if (method === 'esewa') {
-    const payRes = await fetch(`${API_URL}/api/esewa/initiate`, {
+    const payRes = await apiFetch('/api/esewa/initiate', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -35,7 +41,7 @@ export async function startPayment({ bookingId, method, token }) {
     return
   }
 
-  const payRes = await fetch(`${API_URL}/api/khalti/initiate`, {
+  const payRes = await apiFetch('/api/khalti/initiate', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
