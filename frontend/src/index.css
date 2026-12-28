@@ -1,0 +1,68 @@
+body {
+  background-color: #f5f5f5;
+}
+
+.poster-box {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.poster-overlay {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgba(70, 70, 70, 0.7);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+@media (min-width: 768px) {
+  .poster-overlay {
+    display: flex;
+  }
+
+  .poster-box:hover .poster-overlay {
+    opacity: 1;
+  }
+}
+
+.movie-card {
+  transition: box-shadow 0.2s;
+}
+
+.movie-card:hover {
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.25) !important;
+}
+.slide-fade {
+  animation: slideFade 0.5s;
+}
+
+@keyframes slideFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hero-slider {
+  height: 220px;
+}
+
+@media (min-width: 768px) {
+  .hero-slider {
+    height: 340px;
+  }
+}
+
+.hero-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0) 60%);
+}

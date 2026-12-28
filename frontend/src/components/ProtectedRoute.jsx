@@ -1,0 +1,25 @@
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext.jsx'
+
+function ProtectedRoute({ children }) {
+  const { user } = useAuth()
+  const location = useLocation()
+
+  if (!user) {
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: location.pathname + location.search }}
+        replace
+      />
+    )
+  }
+
+  if (user.role === 'admin') {
+    return <Navigate to="/admin" replace />
+  }
+
+  return children
+}
+
+export default ProtectedRoute
