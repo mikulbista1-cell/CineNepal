@@ -45,10 +45,27 @@ The site also opens from a phone on the same Wi-Fi, at `http://<this PC's IP>:51
 settings need changing when you move to another network. Google Sign-In only works on
 `localhost`, because Google does not accept plain IP addresses; use an email account there.
 
+## Share it on the internet with ngrok
+
+[ngrok](https://ngrok.com) gives your PC a public link. The PC and both servers must stay on.
+
+1. Set a strong admin password with `npm run admin-password` in `backend`, because anyone
+   with the link can open the site.
+2. Create a free account and claim your free address at https://dashboard.ngrok.com/domains.
+   Then install ngrok and save the authtoken from your dashboard:
+   `ngrok config add-authtoken <your token>`
+3. Start the backend and the frontend with `npm start`, then run `ngrok http 5173`.
+   It shows your address, which stays the same every time.
+4. In `backend/.env`, add that address so payments return to it, then restart the backend:
+   `CORS_ORIGIN=http://localhost:5173,https://<your name>.ngrok-free.dev`
+5. For Google Sign-In, add the same address under *Authorized JavaScript origins* of your
+   OAuth client in Google Cloud. It can take from 5 minutes to a few hours to work.
+
 ## Accounts
 
 * **Admin:** the first email in `ADMIN_EMAILS`, with the password in `ADMIN_PASSWORD`. The
   password is only read when that account is first created (`admin123` if you leave it empty).
+  To change it later, run `npm run admin-password` in `backend`.
 * **Customer:** use *Login → Create an account*.
 
 ## Test
