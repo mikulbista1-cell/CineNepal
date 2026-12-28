@@ -12,6 +12,14 @@ fs.mkdirSync(dataDir, { recursive: true })
 
 export const db = new DatabaseSync(dbPath)
 
+// Performance pragmas for fast concurrent reads & writes
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA busy_timeout = 5000;
+  PRAGMA temp_store = MEMORY;
+`)
+
 function dateAfter(days) {
   const d = new Date()
   d.setDate(d.getDate() + days)
@@ -90,6 +98,17 @@ for (const sql of migrations) {
     // Column already exists
   }
 }
+
+// Indexes for fast seat lookups, user bookings, payment verification, and admin views
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_bookings_show ON bookings (movieId, showDate, showTime, status);
+  CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON bookings (userId);
+  CREATE INDEX IF NOT EXISTS idx_bookings_user_email ON bookings (userEmail);
+  CREATE INDEX IF NOT EXISTS idx_bookings_tx ON bookings (transactionUuid);
+  CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings (status);
+  CREATE INDEX IF NOT EXISTS idx_bookings_created ON bookings (created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_messages_created ON messages (created_at DESC);
+`)
 
 // 2. Seed default movies (only if table is empty)
 const { count } = db.prepare('SELECT COUNT(*) as count FROM movies').get()

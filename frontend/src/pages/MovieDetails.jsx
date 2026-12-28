@@ -99,7 +99,7 @@ function MovieDetails() {
       <Link to="/" className="text-decoration-none">← Back to movies</Link>
       <div className="row mt-3">
         <div className="col-md-4 mb-3">
-          <img src={movie.poster} alt={movie.title} className="img-fluid rounded shadow" />
+          <img src={movie.poster} alt={movie.title} className="img-fluid rounded shadow" fetchPriority="high" decoding="async" />
         </div>
         <div className="col-md-8">
           <h2>

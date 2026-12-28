@@ -2,6 +2,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import crypto from 'node:crypto'
+import zlib from 'node:zlib'
 import { db, formatMovie } from './db.js'
 import {
   hashPassword,
@@ -20,6 +21,7 @@ import {
 import { initiateKhaltiPayment, lookupKhaltiPayment } from './khalti.js'
 
 const app = express()
+app.disable('x-powered-by')
 const PORT = process.env.PORT || 5000
 const FRONTEND_URL = process.env.CORS_ORIGIN || 'http://localhost:5173'
 
@@ -28,6 +30,66 @@ app.use(cors({
   credentials: true,
 }))
 app.use(express.json())
+
+// Lightweight gzip compression for larger JSON responses (zero extra deps)
+app.use((req, res, next) => {
+  const acceptEncoding = req.headers['accept-encoding'] || ''
+  if (!acceptEncoding.includes('gzip')) return next()
+
+  const originalJson = res.json.bind(res)
+  res.json = (body) => {
+    const json = JSON.stringify(body)
+    if (json.length < 1024) {
+      return originalJson(body)
+    }
+
+    const etag = `W/"${crypto.createHash('sha1').update(json).digest('base64url')}"`
+    res.setHeader('ETag', etag)
+    res.setHeader('Vary', 'Accept-Encoding')
+    if (req.headers['if-none-match'] === etag) {
+      return res.status(304).end()
+    }
+
+    const compressed = zlib.gzipSync(Buffer.from(json))
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.setHeader('Content-Encoding', 'gzip')
+    res.setHeader('Content-Length', compressed.length)
+    return res.end(compressed)
+  }
+  next()
+})
+
+// Reusable prepared statements & lightweight movies cache
+const stmtAllMovies = db.prepare('SELECT * FROM movies ORDER BY id ASC')
+const stmtMovieById = db.prepare('SELECT * FROM movies WHERE id = ?')
+const stmtTakenSeats = db.prepare(`
+  SELECT seats FROM bookings
+  WHERE movieId = ? AND showDate = ? AND showTime = ?
+    AND (
+      status = 'paid'
+      OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
+    )
+`)
+const stmtTakenSeatsExcluding = db.prepare(`
+  SELECT seats FROM bookings
+  WHERE movieId = ? AND showDate = ? AND showTime = ?
+    AND bookingId != ?
+    AND (
+      status = 'paid'
+      OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
+    )
+`)
+
+let moviesCache = null
+function getCachedMovies() {
+  if (!moviesCache) {
+    moviesCache = stmtAllMovies.all().map(formatMovie)
+  }
+  return moviesCache
+}
+function invalidateMoviesCache() {
+  moviesCache = null
+}
 
 // ─── HELPERS ──────────────────────────────────────────────
 const VALID_ROWS = ['A', 'B', 'C', 'D', 'E']
@@ -73,23 +135,8 @@ function parseShowDateTime(showDate, showTime) {
 function getTakenSeats(movieId, showDate, showTime, excludeBookingId = null) {
   const nowIso = new Date().toISOString()
   const rows = excludeBookingId
-    ? db.prepare(`
-        SELECT seats FROM bookings
-        WHERE movieId = ? AND showDate = ? AND showTime = ?
-          AND bookingId != ?
-          AND (
-            status = 'paid'
-            OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
-          )
-      `).all(Number(movieId), showDate, showTime, excludeBookingId, nowIso)
-    : db.prepare(`
-        SELECT seats FROM bookings
-        WHERE movieId = ? AND showDate = ? AND showTime = ?
-          AND (
-            status = 'paid'
-            OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
-          )
-      `).all(Number(movieId), showDate, showTime, nowIso)
+    ? stmtTakenSeatsExcluding.all(Number(movieId), showDate, showTime, excludeBookingId, nowIso)
+    : stmtTakenSeats.all(Number(movieId), showDate, showTime, nowIso)
 
   const taken = new Set()
   for (const r of rows) {
@@ -218,13 +265,14 @@ app.get('/api/auth/me', verifyToken, (req, res) => {
 
 // ─── MOVIES ───────────────────────────────────────────────
 app.get('/api/movies', (req, res) => {
-  const rows = db.prepare('SELECT * FROM movies ORDER BY id ASC').all()
-  res.json(rows.map(formatMovie))
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
+  res.json(getCachedMovies())
 })
 
 app.get('/api/movies/:id', (req, res) => {
-  const movie = db.prepare('SELECT * FROM movies WHERE id = ?').get(Number(req.params.id))
+  const movie = stmtMovieById.get(Number(req.params.id))
   if (!movie) return res.status(404).json({ error: 'Movie not found' })
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
   res.json(formatMovie(movie))
 })
 
@@ -248,13 +296,14 @@ app.post('/api/movies', isAdmin, (req, res) => {
     trailerUrl ?? null
   )
 
-  const created = db.prepare('SELECT * FROM movies WHERE id = ?').get(result.lastInsertRowid)
+  invalidateMoviesCache()
+  const created = stmtMovieById.get(result.lastInsertRowid)
   res.status(201).json(formatMovie(created))
 })
 
 app.put('/api/movies/:id', isAdmin, (req, res) => {
   const id = Number(req.params.id)
-  const existing = db.prepare('SELECT * FROM movies WHERE id = ?').get(id)
+  const existing = stmtMovieById.get(id)
   if (!existing) return res.status(404).json({ error: 'Movie not found' })
 
   const hasReleaseDate = Object.prototype.hasOwnProperty.call(req.body, 'releaseDate')
@@ -275,7 +324,8 @@ app.put('/api/movies/:id', isAdmin, (req, res) => {
     WHERE id = ?
   `).run(title, Number(duration), Number(price), releaseDate, description, poster, is3D, trailerUrl, id)
 
-  const updated = db.prepare('SELECT * FROM movies WHERE id = ?').get(id)
+  invalidateMoviesCache()
+  const updated = stmtMovieById.get(id)
   res.json(formatMovie(updated))
 })
 
@@ -283,6 +333,7 @@ app.delete('/api/movies/:id', isAdmin, (req, res) => {
   const id = Number(req.params.id)
   const result = db.prepare('DELETE FROM movies WHERE id = ?').run(id)
   if (result.changes === 0) return res.status(404).json({ error: 'Movie not found' })
+  invalidateMoviesCache()
   res.json({ deleted: true, id })
 })
 

@@ -1,30 +1,33 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import Navbar from './components/Navbar.jsx'
 import Footer from './components/Footer.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import AdminRoute from './components/AdminRoute.jsx'
-import AdminLayout from './components/AdminLayout.jsx'
 import Home from './pages/Home.jsx'
-import MovieDetails from './pages/MovieDetails.jsx'
-import Seats from './pages/Seats.jsx'
-import Login from './pages/Login.jsx'
-import Checkout from './pages/Checkout.jsx'
-import Success from './pages/Success.jsx'
-import PaymentFailed from './pages/PaymentFailed.jsx'
-import MyBookings from './pages/MyBookings.jsx'
-import Contact from './pages/Contact.jsx'
-import Prices from './pages/Prices.jsx'
-import Dashboard from './pages/admin/Dashboard.jsx'
-import Bookings from './pages/admin/Bookings.jsx'
-import Movies from './pages/admin/Movies.jsx'
-import Messages from './pages/admin/Messages.jsx'
+
+const MovieDetails = lazy(() => import('./pages/MovieDetails.jsx'))
+const Seats = lazy(() => import('./pages/Seats.jsx'))
+const Login = lazy(() => import('./pages/Login.jsx'))
+const Checkout = lazy(() => import('./pages/Checkout.jsx'))
+const Success = lazy(() => import('./pages/Success.jsx'))
+const PaymentFailed = lazy(() => import('./pages/PaymentFailed.jsx'))
+const MyBookings = lazy(() => import('./pages/MyBookings.jsx'))
+const Contact = lazy(() => import('./pages/Contact.jsx'))
+const Prices = lazy(() => import('./pages/Prices.jsx'))
+const AdminLayout = lazy(() => import('./components/AdminLayout.jsx'))
+const Dashboard = lazy(() => import('./pages/admin/Dashboard.jsx'))
+const Bookings = lazy(() => import('./pages/admin/Bookings.jsx'))
+const Movies = lazy(() => import('./pages/admin/Movies.jsx'))
+const Messages = lazy(() => import('./pages/admin/Messages.jsx'))
 
 function App() {
   return (
     <div className="d-flex flex-column min-vh-100">
       <Navbar />
       <main className="flex-grow-1 pb-5">
-        <Routes>
+        <Suspense fallback={<div className="container mt-4 text-muted">Loading...</div>}>
+          <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/contact" element={<Contact />} />
@@ -84,6 +87,7 @@ function App() {
             <Route path="messages" element={<Messages />} />
           </Route>
         </Routes>
+        </Suspense>
       </main>
       <Footer />
     </div>

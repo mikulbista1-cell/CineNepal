@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import MovieCard from '../components/MovieCard.jsx'
 import HeroSlider from '../components/HeroSlider.jsx'
 import { getNextDays, getMovieStage } from '../utils/dates.js'
@@ -6,7 +6,7 @@ import { getNextDays, getMovieStage } from '../utils/dates.js'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
 function Home() {
-  const days = getNextDays(4)
+  const days = useMemo(() => getNextDays(4), [])
   const [movies, setMovies] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -40,9 +40,18 @@ function Home() {
     }
   }, [])
 
-  const showing = movies.filter((m) => !m.releaseDate || m.releaseDate <= selectedDate)
-  const nextRelease = movies.filter((m) => getMovieStage(m.releaseDate) === 'prebook')
-  const upcoming = movies.filter((m) => getMovieStage(m.releaseDate) === 'upcoming')
+  const showing = useMemo(
+    () => movies.filter((m) => !m.releaseDate || m.releaseDate <= selectedDate),
+    [movies, selectedDate]
+  )
+  const nextRelease = useMemo(
+    () => movies.filter((m) => getMovieStage(m.releaseDate) === 'prebook'),
+    [movies]
+  )
+  const upcoming = useMemo(
+    () => movies.filter((m) => getMovieStage(m.releaseDate) === 'upcoming'),
+    [movies]
+  )
 
   if (loading) {
     return <div className="container mt-4 text-muted">Loading movies...</div>

@@ -27,22 +27,26 @@ function Seats() {
       setLoading(true)
       setError('')
       try {
-        const movieRes = await fetch(`${API_URL}/api/movies/${id}`)
+        const moviePromise = fetch(`${API_URL}/api/movies/${id}`)
+        const seatsPromise =
+          date && time
+            ? fetch(
+                `${API_URL}/api/seats?${new URLSearchParams({
+                  movieId: id,
+                  showDate: date,
+                  time,
+                }).toString()}`
+              )
+            : Promise.resolve(null)
+
+        const [movieRes, seatsRes] = await Promise.all([moviePromise, seatsPromise])
         if (!movieRes.ok) throw new Error('Movie not found')
         const movieData = await movieRes.json()
 
         let taken = []
-        if (date && time) {
-          const params = new URLSearchParams({
-            movieId: id,
-            showDate: date,
-            time,
-          })
-          const seatsRes = await fetch(`${API_URL}/api/seats?${params.toString()}`)
-          if (seatsRes.ok) {
-            const seatsData = await seatsRes.json()
-            taken = seatsData.takenSeats || []
-          }
+        if (seatsRes && seatsRes.ok) {
+          const seatsData = await seatsRes.json()
+          taken = seatsData.takenSeats || []
         }
 
         if (!ignore) {

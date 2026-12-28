@@ -33,7 +33,7 @@ function MovieCard({
   return (
     <div className="card h-100 shadow-sm movie-card">
       <div className="poster-box rounded-top" onClick={() => navigate(detailsUrl)}>
-        <img src={poster} className="card-img-top" alt={title} />
+        <img src={poster} className="card-img-top" alt={title} loading="lazy" decoding="async" />
 
         <div className="poster-overlay">
           <button className="btn btn-light btn-sm" onClick={openInfo}>
@@ -110,7 +110,7 @@ function MovieCard({
         <Modal title={title} onClose={() => setShowInfo(false)}>
           <div className="row">
             <div className="col-md-4 mb-3 mb-md-0">
-              <img src={poster} alt={title} className="img-fluid rounded" />
+              <img src={poster} alt={title} className="img-fluid rounded" loading="lazy" decoding="async" />
             </div>
             <div className="col-md-8">
               <p className="text-muted">{formatDuration(duration)}</p>

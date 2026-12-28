@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { dateAfter, formatShortDate, getMovieStage } from '../utils/dates.js'
@@ -20,10 +20,14 @@ function HeroSlider({ movies }) {
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
 
-  const slides = movies
-    .slice()
-    .sort((a, b) => stageOrder[getMovieStage(a.releaseDate)] - stageOrder[getMovieStage(b.releaseDate)])
-    .slice(0, 6)
+  const slides = useMemo(
+    () =>
+      movies
+        .slice()
+        .sort((a, b) => stageOrder[getMovieStage(a.releaseDate)] - stageOrder[getMovieStage(b.releaseDate)])
+        .slice(0, 6),
+    [movies]
+  )
 
   useEffect(() => {
     if (paused || slides.length < 2) return
@@ -32,6 +36,14 @@ function HeroSlider({ movies }) {
     }, 4000)
     return () => clearInterval(timer)
   }, [paused, slides.length])
+
+  // Preload the next slide image for smooth transitions
+  useEffect(() => {
+    if (slides.length < 2) return
+    const nextSlide = slides[(index + 1) % slides.length]
+    const img = new Image()
+    img.src = nextSlide.poster
+  }, [index, slides])
 
   if (slides.length === 0) return null
 
@@ -65,6 +77,8 @@ function HeroSlider({ movies }) {
           alt={current.title}
           className="w-100 h-100"
           style={{ objectFit: 'cover' }}
+          fetchPriority="high"
+          decoding="async"
         />
         <div className="hero-gradient"></div>
 
