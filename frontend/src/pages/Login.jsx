@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
-import { GoogleLogin } from '@react-oauth/google'
+import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
 import { useAuth } from '../context/AuthContext.jsx'
 import { apiFetch } from '../utils/api.js'
 
@@ -67,10 +67,12 @@ function Login() {
         {error && <div className="alert alert-danger py-2 small">{error}</div>}
 
         <div className="d-flex justify-content-center mb-3">
-          <GoogleLogin
-            onSuccess={handleGoogleSuccess}
-            onError={() => setError('Google Sign-In failed')}
-          />
+          <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => setError('Google Sign-In failed')}
+            />
+          </GoogleOAuthProvider>
         </div>
 
         <div className="d-flex align-items-center my-3">

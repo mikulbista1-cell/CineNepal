@@ -32,8 +32,12 @@ npm run dev
 ```
 cd frontend
 npm install
-npm run dev
+npm start
 ```
+
+`npm start` builds a small, compressed version of the site, so it loads quickly on phones and
+slow networks. Use `npm run dev` only while changing the code: it shows edits at once, but
+sends about 40 times more data. Run one or the other, not both.
 
 Open <http://localhost:5173>. The database is created with sample movies on the first start.
 

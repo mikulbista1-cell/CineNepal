@@ -8,7 +8,7 @@ const proxy = { '/api': process.env.BACKEND_PROXY || 'http://localhost:5000' }
 
 export default defineConfig({
   plugins: [react()],
-  preview: { proxy },
+  preview: { host: true, port: 5173, proxy },
   server: {
     host: true,
     port: 5173,
