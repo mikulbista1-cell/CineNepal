@@ -10,6 +10,7 @@ import Seats from './pages/Seats.jsx'
 import Login from './pages/Login.jsx'
 import Checkout from './pages/Checkout.jsx'
 import Success from './pages/Success.jsx'
+import PaymentFailed from './pages/PaymentFailed.jsx'
 import MyBookings from './pages/MyBookings.jsx'
 import Contact from './pages/Contact.jsx'
 import Prices from './pages/Prices.jsx'
@@ -50,6 +51,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <Success />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/payment-failed"
+            element={
+              <ProtectedRoute>
+                <PaymentFailed />
               </ProtectedRoute>
             }
           />

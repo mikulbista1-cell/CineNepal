@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { formatDateLabel } from '../utils/dates.js'
+import { startPayment } from '../utils/payment.js'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
@@ -9,6 +10,7 @@ function Checkout() {
   const { state } = useLocation()
   const { user, token } = useAuth()
   const [method, setMethod] = useState('esewa')
+  const [existingBookingId, setExistingBookingId] = useState(state?.bookingId || null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -31,73 +33,36 @@ function Checkout() {
         throw new Error('Please log in again before paying.')
       }
 
-      // 1. Create pending booking in SQLite (server calculates price & holds seats for 10 mins)
-      const bookingRes = await fetch(`${API_URL}/api/bookings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({
-          movieId: state.movieId,
-          showDate: state.date,
-          time: state.time,
-          seats: state.seats,
-          paymentMethod: method === 'esewa' ? 'eSewa' : 'Khalti',
-        }),
-      })
+      let bookingId = existingBookingId
 
-      const bookingData = await bookingRes.json()
-      if (!bookingRes.ok) {
-        throw new Error(bookingData.error || 'Could not create booking')
+      // 1. Create pending booking only once (reuse it if retrying payment)
+      if (!bookingId) {
+        const bookingRes = await fetch(`${API_URL}/api/bookings`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            movieId: state.movieId,
+            showDate: state.date,
+            time: state.time,
+            seats: state.seats,
+            paymentMethod: method === 'esewa' ? 'eSewa' : 'Khalti',
+          }),
+        })
+
+        const bookingData = await bookingRes.json()
+        if (!bookingRes.ok) {
+          throw new Error(bookingData.error || 'Could not create booking')
+        }
+
+        bookingId = bookingData.bookingId || bookingData.booking?.bookingId
+        setExistingBookingId(bookingId)
       }
-
-      const bookingId = bookingData.bookingId || bookingData.booking?.bookingId
 
       // 2. Initiate payment with chosen gateway
-      if (method === 'esewa') {
-        const payRes = await fetch(`${API_URL}/api/esewa/initiate`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ bookingId }),
-        })
-        const payData = await payRes.json()
-        if (!payRes.ok) {
-          throw new Error(payData.error || 'Failed to start eSewa payment')
-        }
-
-        // Build and auto-submit hidden form to eSewa sandbox
-        const form = document.createElement('form')
-        form.method = 'POST'
-        form.action = payData.formUrl
-        Object.entries(payData.fields).forEach(([key, value]) => {
-          const input = document.createElement('input')
-          input.type = 'hidden'
-          input.name = key
-          input.value = value
-          form.appendChild(input)
-        })
-        document.body.appendChild(form)
-        form.submit()
-      } else {
-        const payRes = await fetch(`${API_URL}/api/khalti/initiate`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ bookingId }),
-        })
-        const payData = await payRes.json()
-        if (!payRes.ok) {
-          throw new Error(payData.error || 'Failed to start Khalti payment')
-        }
-
-        window.location.href = payData.payment_url
-      }
+      await startPayment({ bookingId, method, token: authToken })
     } catch (err) {
       setError(err.message)
       setLoading(false)

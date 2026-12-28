@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { formatDateLabel, getShowDateTime } from '../utils/dates.js'
 import { canCancel, CANCEL_HOURS } from '../utils/cancel.js'
+import { startPayment } from '../utils/payment.js'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
@@ -23,6 +24,7 @@ function MyBookings() {
   const [mine, setMine] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [payingKey, setPayingKey] = useState(null)
 
   async function loadBookings() {
     setError('')
@@ -64,6 +66,17 @@ function MyBookings() {
   const upcoming = mine.filter((b) => b.status === 'paid' && !isPast(b))
   const history = mine.filter((b) => b.status !== 'paid' || isPast(b))
 
+  async function handleRepay(booking, method) {
+    setError('')
+    setPayingKey(`${booking.bookingId}:${method}`)
+    try {
+      await startPayment({ bookingId: booking.bookingId, method, token })
+    } catch (err) {
+      setError(err.message)
+      setPayingKey(null)
+    }
+  }
+
   function renderCard(b) {
     const info = statusInfo(b)
     const cancelEligible = canCancel({ ...b, time: b.showTime })
@@ -93,9 +106,31 @@ function MyBookings() {
                 will then disappear from your list.
               </p>
             ) : b.status === 'pending' ? (
-              <p className="small text-muted mb-0">
-                Payment pending (seats are held for 10 minutes).
-              </p>
+              <div>
+                <p className="small text-muted mb-2">
+                  {b.hold_expires_at && new Date(b.hold_expires_at) < new Date()
+                    ? 'Hold expired — retrying will re-check seat availability.'
+                    : 'Payment pending. Retry payment with eSewa or Khalti:'}
+                </p>
+                <div className="d-flex flex-wrap gap-2">
+                  <button
+                    className="btn btn-sm text-white fw-semibold"
+                    style={{ backgroundColor: '#60bb46' }}
+                    disabled={Boolean(payingKey)}
+                    onClick={() => handleRepay(b, 'esewa')}
+                  >
+                    {payingKey === `${b.bookingId}:esewa` ? 'Redirecting...' : 'Pay with eSewa'}
+                  </button>
+                  <button
+                    className="btn btn-sm text-white fw-semibold"
+                    style={{ backgroundColor: '#5c2d91' }}
+                    disabled={Boolean(payingKey)}
+                    onClick={() => handleRepay(b, 'khalti')}
+                  >
+                    {payingKey === `${b.bookingId}:khalti` ? 'Redirecting...' : 'Pay with Khalti'}
+                  </button>
+                </div>
+              </div>
             ) : isPast(b) ? (
               <p className="small text-muted mb-0">This show has ended.</p>
             ) : cancelEligible ? (

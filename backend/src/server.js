@@ -70,16 +70,26 @@ function parseShowDateTime(showDate, showTime) {
   return new Date(`${showDate}T${hh}:${mm}:00`)
 }
 
-function getTakenSeats(movieId, showDate, showTime) {
+function getTakenSeats(movieId, showDate, showTime, excludeBookingId = null) {
   const nowIso = new Date().toISOString()
-  const rows = db.prepare(`
-    SELECT seats FROM bookings
-    WHERE movieId = ? AND showDate = ? AND showTime = ?
-      AND (
-        status = 'paid'
-        OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
-      )
-  `).all(Number(movieId), showDate, showTime, nowIso)
+  const rows = excludeBookingId
+    ? db.prepare(`
+        SELECT seats FROM bookings
+        WHERE movieId = ? AND showDate = ? AND showTime = ?
+          AND bookingId != ?
+          AND (
+            status = 'paid'
+            OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
+          )
+      `).all(Number(movieId), showDate, showTime, excludeBookingId, nowIso)
+    : db.prepare(`
+        SELECT seats FROM bookings
+        WHERE movieId = ? AND showDate = ? AND showTime = ?
+          AND (
+            status = 'paid'
+            OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
+          )
+      `).all(Number(movieId), showDate, showTime, nowIso)
 
   const taken = new Set()
   for (const r of rows) {
@@ -88,6 +98,42 @@ function getTakenSeats(movieId, showDate, showTime) {
     }
   }
   return Array.from(taken)
+}
+
+function ensureBookingPayable(booking, user, res) {
+  if (!booking) {
+    res.status(404).json({ error: 'Booking not found' })
+    return false
+  }
+
+  const isOwner = booking.userId === user.id || booking.userEmail === user.email
+  if (!isOwner) {
+    res.status(403).json({ error: 'You can only pay for your own booking' })
+    return false
+  }
+
+  if (booking.status !== 'pending') {
+    res.status(400).json({ error: `Cannot pay for booking with status '${booking.status}'` })
+    return false
+  }
+
+  const seats = JSON.parse(booking.seats)
+  const taken = new Set(getTakenSeats(booking.movieId, booking.showDate, booking.showTime, booking.bookingId))
+  const conflicts = seats.filter((s) => taken.has(s))
+  if (conflicts.length > 0) {
+    res.status(409).json({
+      error: 'One or more seats from this booking are no longer available',
+      conflicts,
+    })
+    return false
+  }
+
+  const refreshedHold = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+  db.prepare('UPDATE bookings SET hold_expires_at = ? WHERE bookingId = ?').run(
+    refreshedHold,
+    booking.bookingId
+  )
+  return true
 }
 
 // ─── HEALTH ───────────────────────────────────────────────
@@ -418,10 +464,7 @@ app.post('/api/esewa/initiate', verifyToken, (req, res) => {
   if (!bookingId) return res.status(400).json({ error: 'bookingId is required' })
 
   const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(bookingId)
-  if (!booking) return res.status(404).json({ error: 'Booking not found' })
-  if (booking.status !== 'pending') {
-    return res.status(400).json({ error: `Cannot pay for booking with status '${booking.status}'` })
-  }
+  if (!ensureBookingPayable(booking, req.user, res)) return
 
   const transactionUuid = `${bookingId}-${Date.now()}`
   db.prepare("UPDATE bookings SET transactionUuid = ?, paymentMethod = 'eSewa' WHERE bookingId = ?").run(
@@ -473,10 +516,7 @@ app.post('/api/khalti/initiate', verifyToken, async (req, res) => {
   if (!bookingId) return res.status(400).json({ error: 'bookingId is required' })
 
   const booking = db.prepare('SELECT * FROM bookings WHERE bookingId = ?').get(bookingId)
-  if (!booking) return res.status(404).json({ error: 'Booking not found' })
-  if (booking.status !== 'pending') {
-    return res.status(400).json({ error: `Cannot pay for booking with status '${booking.status}'` })
-  }
+  if (!ensureBookingPayable(booking, req.user, res)) return
 
   try {
     const khaltiData = await initiateKhaltiPayment({

@@ -93,15 +93,27 @@ function Success() {
   }
 
   if (error || !booking) {
+    const rawBookingId = searchParams.get('bookingId')
+    const retryBookingId = rawBookingId ? rawBookingId.split('?')[0] : null
     return (
       <div className="container mt-4" style={{ maxWidth: '500px' }}>
         <div className="alert alert-danger">
           <h5 className="mb-1">Payment verification failed</h5>
           <p className="mb-0">{error || 'No ticket to show.'}</p>
         </div>
-        <Link to="/" className="btn btn-outline-dark">
-          Back to movies
-        </Link>
+        <div className="d-flex gap-2">
+          {retryBookingId && (
+            <Link
+              to={`/payment-failed?bookingId=${encodeURIComponent(retryBookingId)}`}
+              className="btn btn-danger flex-grow-1"
+            >
+              Retry Payment
+            </Link>
+          )}
+          <Link to="/" className="btn btn-outline-dark flex-grow-1">
+            Back to movies
+          </Link>
+        </div>
       </div>
     )
   }
