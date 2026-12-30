@@ -146,7 +146,7 @@ function Success() {
           <hr />
           <p className="mb-0 fw-bold">Booking ID: {booking.bookingId}</p>
           <div className="text-center mt-3">
-            <QRCodeSVG value={state.bookingId} size={120} />
+            <QRCodeSVG value={booking.bookingId} size={120} />
           </div>
         </div>
       </div>
