@@ -9,7 +9,7 @@ function Navbar() {
     <nav className="navbar navbar-dark bg-dark">
       <div className="container">
         <img
-            src="/logo.png"
+            src="CineNepal.png"
              alt="CineNepal"
             className="h-10 w-auto object-contain"
         />
