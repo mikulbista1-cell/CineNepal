@@ -8,9 +8,11 @@ function Navbar() {
   return (
     <nav className="navbar navbar-dark bg-dark">
       <div className="container">
-        <Link className="navbar-brand text-danger fw-bold" to="/">
-          CineNepal
-        </Link>
+        <img
+            src="/logo.png"
+             alt="CineNepal"
+            className="h-10 w-auto object-contain"
+        />
         <div className="d-flex flex-wrap align-items-center gap-3">
           <Link className="text-white text-decoration-none" to="/">Movies</Link>
           <Link className="text-white text-decoration-none" to="/prices">Ticket Prices</Link>
