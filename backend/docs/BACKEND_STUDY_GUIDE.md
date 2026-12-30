@@ -13,7 +13,7 @@ CineNepal uses a **client–server REST API** architecture:
 
 | File | Responsibility | Key Functions / Details |
 | :--- | :--- | :--- |
-| **`src/db.js`** | Database connection, schema creation, safe migrations, and initial seeding. | Uses `DatabaseSync` from `node:sqlite`. Creates 5 tables (`users`, `movies`, `bookings`, `payments`, `messages`), runs `ALTER TABLE` migrations safely, and seeds 8 default movies + 1 admin account if empty. |
+| **`src/db.js`** | Database connection, schema creation, safe migrations, and initial seeding. | Uses `DatabaseSync` from `node:sqlite`. Creates 5 tables (`users`, `movies`, `bookings`, `payments`, `messages`), runs `ALTER TABLE` migrations safely, and seeds the movies in `default-movies.json` + 1 admin account if empty. |
 | **`src/auth.js`** | Password hashing, JWT creation/verification, Google ID token verification, and Express middleware. | `hashPassword` / `verifyPassword` (salted `crypto.scryptSync`), `signToken` (JWT), `verifyGoogleToken` (`google-auth-library`), `verifyToken` (checks Bearer token), `isAdmin` (checks admin role or `ADMIN_EMAILS`). |
 | **`src/esewa.js`** | eSewa ePay v2 cryptographic signing and response verification. | Uses Node's `crypto.createHmac('sha256', secretKey)` to sign `total_amount,transaction_uuid,product_code` in Base64, and verifies the Base64 `?data=` payload returned by eSewa. The reply must sign its own status and transaction code. |
 | **`src/showtime.js`** | Show date and time rules. | `getShowError` rejects past shows, unknown showtimes, unreleased movies and dates outside the booking window. Uses Nepal time everywhere. |

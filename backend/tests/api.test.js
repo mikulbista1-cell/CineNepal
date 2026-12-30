@@ -258,6 +258,16 @@ test('TC24 admin can add, edit and validate movies', async () => {
   const path = `/api/movies/${made.body.id}`
   assert.equal((await api('PUT', path, { body: { title: 'New' }, token: admin })).body.title, 'New')
   assert.equal((await api('PUT', path, { body: { duration: 'abc' }, token: admin })).status, 400)
+
+  // The banner link is optional, must be a web link, and survives unrelated edits
+  const edit = (body) => api('PUT', path, { body, token: admin })
+  const bannerUrl = 'https://example.com/banner.jpg'
+  assert.equal(made.body.bannerUrl, null)
+  assert.equal((await edit({ bannerUrl })).body.bannerUrl, bannerUrl)
+  assert.equal((await edit({ title: 'Again' })).body.bannerUrl, bannerUrl)
+  assert.equal((await edit({ bannerUrl: 'javascript:alert(1)' })).status, 400)
+  assert.equal((await edit({ bannerUrl: { a: 1 } })).status, 400)
+  assert.equal((await edit({ bannerUrl: null })).body.bannerUrl, null)
   assert.equal((await post('/api/movies', movie, ram)).status, 403)
   await api('DELETE', path, { token: admin })
 })

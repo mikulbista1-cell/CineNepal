@@ -394,7 +394,7 @@ app.get('/api/movies/:id', (req, res) => {
   res.json(formatMovie(movie))
 })
 
-function getMovieError({ title, duration, price, releaseDate, description, poster }) {
+function getMovieError({ title, duration, price, releaseDate, description, poster, bannerUrl }) {
   if (!isText(title) || !isText(description) || !isText(poster)) {
     return 'Title, description, and poster are required'
   }
@@ -407,17 +407,20 @@ function getMovieError({ title, duration, price, releaseDate, description, poste
   if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
     return 'Release date must look like YYYY-MM-DD'
   }
+  if (bannerUrl && !(isText(bannerUrl) && /^https?:\/\//i.test(bannerUrl) && URL.canParse(bannerUrl))) {
+    return 'Banner image must be a link starting with http:// or https://'
+  }
   return null
 }
 
 app.post('/api/movies', isAdmin, (req, res) => {
-  const { title, duration, price = 400, releaseDate, description, poster, is3D, trailerUrl } = req.body
-  const movieError = getMovieError({ title, duration, price, releaseDate, description, poster })
+  const { title, duration, price = 400, releaseDate, description, poster, is3D, trailerUrl, bannerUrl } = req.body
+  const movieError = getMovieError({ title, duration, price, releaseDate, description, poster, bannerUrl })
   if (movieError) return res.status(400).json({ error: movieError })
 
   const result = db.prepare(`
-    INSERT INTO movies (title, duration, price, releaseDate, description, poster, is3D, trailerUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO movies (title, duration, price, releaseDate, description, poster, is3D, trailerUrl, bannerUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     title,
     Number(duration),
@@ -426,7 +429,8 @@ app.post('/api/movies', isAdmin, (req, res) => {
     description,
     poster,
     is3D ? 1 : 0,
-    trailerUrl || null
+    trailerUrl || null,
+    bannerUrl || null
   )
 
   invalidateMoviesCache()
@@ -441,6 +445,7 @@ app.put('/api/movies/:id', isAdmin, (req, res) => {
 
   const hasReleaseDate = Object.prototype.hasOwnProperty.call(req.body, 'releaseDate')
   const hasTrailerUrl = Object.prototype.hasOwnProperty.call(req.body, 'trailerUrl')
+  const hasBannerUrl = Object.prototype.hasOwnProperty.call(req.body, 'bannerUrl')
 
   const title = req.body.title ?? existing.title
   const duration = req.body.duration ?? existing.duration
@@ -450,15 +455,16 @@ app.put('/api/movies/:id', isAdmin, (req, res) => {
   const poster = req.body.poster ?? existing.poster
   const is3D = req.body.is3D !== undefined ? (req.body.is3D ? 1 : 0) : existing.is3D
   const trailerUrl = hasTrailerUrl ? req.body.trailerUrl : existing.trailerUrl
+  const bannerUrl = hasBannerUrl ? req.body.bannerUrl : existing.bannerUrl
 
-  const movieError = getMovieError({ title, duration, price, releaseDate, description, poster })
+  const movieError = getMovieError({ title, duration, price, releaseDate, description, poster, bannerUrl })
   if (movieError) return res.status(400).json({ error: movieError })
 
   db.prepare(`
     UPDATE movies
-    SET title = ?, duration = ?, price = ?, releaseDate = ?, description = ?, poster = ?, is3D = ?, trailerUrl = ?
+    SET title = ?, duration = ?, price = ?, releaseDate = ?, description = ?, poster = ?, is3D = ?, trailerUrl = ?, bannerUrl = ?
     WHERE id = ?
-  `).run(title, Number(duration), Number(price), releaseDate || null, description, poster, is3D, trailerUrl || null, id)
+  `).run(title, Number(duration), Number(price), releaseDate || null, description, poster, is3D, trailerUrl || null, bannerUrl || null, id)
 
   invalidateMoviesCache()
   const updated = stmtMovieById.get(id)

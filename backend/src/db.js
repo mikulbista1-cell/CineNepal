@@ -43,6 +43,7 @@ db.exec(`
     poster TEXT NOT NULL,
     is3D INTEGER NOT NULL DEFAULT 0,
     trailerUrl TEXT,
+    bannerUrl TEXT,
     isActive INTEGER NOT NULL DEFAULT 1,
     created_at TEXT DEFAULT (datetime('now'))
   );
@@ -100,6 +101,7 @@ const migrations = [
   "ALTER TABLE bookings ADD COLUMN source TEXT NOT NULL DEFAULT 'online'",
   'ALTER TABLE bookings ADD COLUMN hold_expires_at TEXT',
   'ALTER TABLE movies ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1',
+  'ALTER TABLE movies ADD COLUMN bannerUrl TEXT',
 ]
 
 for (const sql of migrations) {
@@ -135,11 +137,12 @@ const { count } = db.prepare('SELECT COUNT(*) as count FROM movies').get()
 
 if (count === 0) {
   const insertMovie = db.prepare(`
-    INSERT INTO movies (title, duration, price, releaseDate, description, poster, is3D)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO movies (title, duration, price, releaseDate, description, poster, is3D, trailerUrl, bannerUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
 
-  const defaultMovies = [
+  // The automated tests need movies whose dates and prices never change
+  const sampleMovies = [
     ['Avengers: Endgame', 181, 450, null, 'The Avengers assemble one last time to undo the damage done by Thanos.', 'https://placehold.co/300x420/222222/ffffff?text=Avengers', 1],
     ['Monkey King', 169, 400, null, 'A legendary monkey with magical powers goes on an epic journey.', 'https://placehold.co/300x420/222222/ffffff?text=Monkey+King', 0],
     ['Interstellar', 169, 400, null, 'A team of explorers travels through a wormhole to save humanity.', 'https://placehold.co/300x420/1d3557/ffffff?text=Interstellar', 0],
@@ -150,11 +153,17 @@ if (count === 0) {
     ['The Silent Peak', 155, 400, dateAfter(20), 'A team of climbers faces the mountain that no one has returned from.', 'https://placehold.co/300x420/264653/ffffff?text=Silent+Peak', 0],
   ]
 
-  for (const movie of defaultMovies) {
+  // A new database starts with the real movie list
+  const realMovies = JSON.parse(fs.readFileSync(path.join(__dirname, 'default-movies.json'), 'utf8')).map((m) => [
+    m.title, m.duration, m.price, m.releaseDate, m.description, m.poster, m.is3D ? 1 : 0, m.trailerUrl, m.bannerUrl,
+  ])
+
+  const movies = dbPath === ':memory:' ? sampleMovies.map((m) => [...m, null, null]) : realMovies
+  for (const movie of movies) {
     insertMovie.run(...movie)
   }
 
-  console.log('Seeded 8 default movies into SQLite.')
+  console.log(`Seeded ${movies.length} default movies into SQLite.`)
 }
 
 // 3. Seed default admin account (only if not already present)

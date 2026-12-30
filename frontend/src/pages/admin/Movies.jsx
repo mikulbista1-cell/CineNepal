@@ -21,6 +21,7 @@ function Movies() {
   const [trailer, setTrailer] = useState('')
   const [description, setDescription] = useState('')
   const [poster, setPoster] = useState('')
+  const [banner, setBanner] = useState('')
 
   function getAuthToken() {
     return token || localStorage.getItem('token')
@@ -58,6 +59,7 @@ function Movies() {
     setTrailer('')
     setDescription('')
     setPoster('')
+    setBanner('')
   }
 
   async function handleSubmit(e) {
@@ -73,12 +75,18 @@ function Movies() {
       return
     }
 
+    if (banner.trim() && !/^https?:\/\//i.test(banner.trim())) {
+      window.alert('The banner image link must start with http:// or https://')
+      return
+    }
+
     const details = {
       title: title.trim(),
       duration: totalMinutes,
       is3D,
       releaseDate: releaseDate || null,
       trailerUrl: trailer.trim() || null,
+      bannerUrl: banner.trim() || null,
       description: description.trim(),
       poster:
         poster.trim() ||
@@ -124,6 +132,7 @@ function Movies() {
     setTrailer(movie.trailer || '')
     setDescription(movie.description || '')
     setPoster(movie.poster || '')
+    setBanner(movie.bannerUrl || '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -254,6 +263,22 @@ function Movies() {
                 value={trailer}
                 onChange={(e) => setTrailer(e.target.value)}
               />
+            </div>
+            <div className="col-12">
+              <label className="form-label small mb-1" htmlFor="banner">
+                Banner image link (optional)
+              </label>
+              <input
+                className="form-control"
+                id="banner"
+                placeholder="https://..."
+                value={banner}
+                onChange={(e) => setBanner(e.target.value)}
+              />
+              <div className="form-text">
+                Shown at the top of the home page. Use a wide picture, about 1920 x 1080. Leave
+                empty to use the trailer's picture.
+              </div>
             </div>
             <div className="col-12">
               <input

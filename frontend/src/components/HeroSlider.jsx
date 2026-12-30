@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { dateAfter, formatShortDate, getMovieStage } from '../utils/dates.js'
+import { getYoutubeBanner } from '../utils/youtube.js'
 
 const stageOrder = { showing: 0, prebook: 1, upcoming: 2 }
 
@@ -15,10 +16,17 @@ function getLabel(movie) {
   return { text: 'Now Showing', color: 'text-bg-danger' }
 }
 
+// Pictures to try in the banner, best first. Posters come last because they are
+// tall and often small, so they look blurry stretched across the banner.
+function getBannerImages(movie) {
+  return [movie.bannerUrl, getYoutubeBanner(movie.trailer), movie.poster].filter(Boolean)
+}
+
 function HeroSlider({ movies }) {
   const { user } = useAuth()
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
+  const [failedImages, setFailedImages] = useState([])
 
   const slides = useMemo(
     () =>
@@ -42,7 +50,7 @@ function HeroSlider({ movies }) {
     if (slides.length < 2) return
     const nextSlide = slides[(index + 1) % slides.length]
     const img = new Image()
-    img.src = nextSlide.poster
+    img.src = getBannerImages(nextSlide)[0]
   }, [index, slides])
 
   if (slides.length === 0) return null
@@ -52,6 +60,12 @@ function HeroSlider({ movies }) {
   const label = getLabel(current)
   const stage = getMovieStage(current.releaseDate)
   const isAdmin = user?.role === 'admin'
+
+  const image = getBannerImages(current).find((src) => !failedImages.includes(src)) || current.poster
+
+  function tryNextImage() {
+    if (image !== current.poster) setFailedImages((list) => [...list, image])
+  }
 
   let buttonText = 'Book Now'
   if (stage === 'upcoming' || isAdmin) buttonText = 'View Details'
@@ -73,10 +87,13 @@ function HeroSlider({ movies }) {
     >
       <div key={current.id} className="slide-fade position-absolute top-0 start-0 w-100 h-100">
         <img
-          src={current.poster}
+          src={image}
           alt={current.title}
           className="w-100 h-100"
-          style={{ objectFit: 'cover' }}
+          style={{ objectFit: 'cover', objectPosition: 'center 30%' }}
+          onError={tryNextImage}
+          // YouTube answers with a tiny grey picture when the image is missing
+          onLoad={(e) => e.currentTarget.naturalWidth <= 120 && tryNextImage()}
           fetchPriority="high"
           decoding="async"
         />

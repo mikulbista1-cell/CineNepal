@@ -43,8 +43,8 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/movies` | Public | Array of movie objects |
 | `GET` | `/api/movies/:id` | Public | Single movie object (`404` if missing) |
-| `POST` | `/api/movies` | Admin | **Body:** `{ title, duration, price?, releaseDate?, description, poster, is3D?, trailerUrl? }` → **201** |
-| `PUT` | `/api/movies/:id` | Admin | Partial/full movie fields. Sending `releaseDate: null` or `trailerUrl: null` clears the field. |
+| `POST` | `/api/movies` | Admin | **Body:** `{ title, duration, price?, releaseDate?, description, poster, is3D?, trailerUrl?, bannerUrl? }` → **201** |
+| `PUT` | `/api/movies/:id` | Admin | Partial/full movie fields. Sending `releaseDate: null`, `trailerUrl: null` or `bannerUrl: null` clears the field. |
 | `DELETE` | `/api/movies/:id` | Admin | `{ deleted: true, id }`. The movie is hidden (`isActive = 0`), so its bookings and revenue are kept. |
 
 **Movie Object Shape:**
@@ -59,6 +59,7 @@
       "poster": "https://...",
       "is3D": true,
       "trailerUrl": null,
+      "bannerUrl": null,
       "created_at": "2026-12-25 14:00:00"
     }
 

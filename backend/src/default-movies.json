@@ -1,0 +1,134 @@
+[
+  {
+    "title": "Avengers: Endgame",
+    "duration": 181,
+    "price": 500,
+    "releaseDate": null,
+    "description": "The Avengers assemble one last time to undo the damage done by Thanos.",
+    "poster": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ_XB-D8sL9KHIz-5gjeGPcu-Wf-ZJJR-D3xPMNUj_abz79VgWf4s9slVam&s=10",
+    "is3D": true,
+    "trailerUrl": "https://youtu.be/TcMBFSGVi1c",
+    "bannerUrl": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQxcNR7fPfqKdFgbBfxJE7ix_UlGRdD0Rf849uY8thdUKgxhWHC_2bmCnU&s=10"
+  },
+  {
+    "title": "Interstellar",
+    "duration": 169,
+    "price": 450,
+    "releaseDate": null,
+    "description": "A team of explorers travels through a wormhole to save humanity.",
+    "poster": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTtFh7EpdXomx-rYs1vVDDs7ghGqYmhMl5QuuHPefQ5es4QMNzrZ7lIovpm&s=10",
+    "is3D": false,
+    "trailerUrl": "https://youtu.be/zSWdZVtXT7E",
+    "bannerUrl": "https://images2.alphacoders.com/542/thumb-1920-542018.jpg"
+  },
+  {
+    "title": "Inception",
+    "duration": 148,
+    "price": 400,
+    "releaseDate": null,
+    "description": "A thief who steals secrets from dreams is given an impossible task.",
+    "poster": "https://m.media-amazon.com/images/M/MV5BMjAxMzY3NjcxNF5BMl5BanBnXkFtZTcwNTI5OTM0Mw@@._V1_FMjpg_UX1000_.jpg",
+    "is3D": false,
+    "trailerUrl": "https://youtu.be/YoHD9XEInc0",
+    "bannerUrl": "https://images7.alphacoders.com/518/518783.jpg"
+  },
+  {
+    "title": "Dumb and Dumber",
+    "duration": 118,
+    "price": 400,
+    "releaseDate": "2027-01-10",
+    "description": "After a woman leaves a briefcase at the airport terminal, a dumb limo driver and his dumber friend set out on a hilarious cross-country road trip to Aspen to return it.",
+    "poster": "https://m.media-amazon.com/images/M/MV5BNGQxZDA1MmMtYWQ1Ni00NTJmLTljMjgtZWVmODllODVhMzgyXkEyXkFqcGc@._V1_FMjpg_UX1000_.jpg",
+    "is3D": false,
+    "trailerUrl": "https://youtu.be/dmNddThxi4c",
+    "bannerUrl": null
+  },
+  {
+    "title": "John Wick: Chapter 4",
+    "duration": 169,
+    "price": 400,
+    "releaseDate": "2027-01-01",
+    "description": "John Wick looks for a way to break free from the High Table, running into Marquis Vincent de Gramont and global alliances that force old friends into becoming enemies. To settle things, Wick challenges the Marquis to single combat at Sacré-Cœur via Ruska Roma and Caine. After the duel ends with the Marquis dead.",
+    "poster": "https://m.media-amazon.com/images/I/81fk-N7tvbL._AC_UF1000,1000_QL80_.jpg",
+    "is3D": false,
+    "trailerUrl": "https://youtu.be/qEVUtrk8_B4?si=2V5AyBOTqsUxs9a5",
+    "bannerUrl": null
+  },
+  {
+    "title": "The Lord of the Rings: The Hunt for Gollum",
+    "duration": 192,
+    "price": 400,
+    "releaseDate": "2027-12-17",
+    "description": "Aragorn's quest to capture Gollum between The Hobbit and Fellowship of the Ring, tracking him to keep the Ring's location from Sauron. The film explores Aragorn's early adventures as a ranger.",
+    "poster": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTVCJpvQduV3ACrGIwF4R6M8JlnlghoyYr9WvupYfsLq9EVAmdleJS8FoVN&s=10",
+    "is3D": false,
+    "trailerUrl": "https://youtu.be/xzusELQ8lJU",
+    "bannerUrl": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRnk_F0AD9A6O6dbWHivG5IZ-T37_7zIXKf9wNRfgfzDEUtZpCJNacOAfg&s=10"
+  },
+  {
+    "title": "Dune: Part Two",
+    "duration": 166,
+    "price": 400,
+    "releaseDate": null,
+    "description": "Paul Atreides unites with the Fremen while on a warpath of revenge against the conspirators who destroyed his family. Facing a choice between the love of his life and the fate of the universe, he endeavors to prevent a terrible future.",
+    "poster": "https://image.tmdb.org/t/p/w500/8b8R8l88Qje9dn9OE8PY05Nxl1X.jpg",
+    "is3D": false,
+    "trailerUrl": "https://youtu.be/Way9Dexny3w",
+    "bannerUrl": "https://image.tmdb.org/t/p/w1280/uhUO7vQQKvCTfQWubOt5MAKokbL.jpg"
+  },
+  {
+    "title": "Matrix",
+    "duration": 136,
+    "price": 400,
+    "releaseDate": "2027-01-02",
+    "description": "A computer hacker discovers that his life is nothing more than an elaborate simulation run by an evil AI.",
+    "poster": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+    "is3D": false,
+    "trailerUrl": "https://www.youtube.com/watch?v=vKQi3bBA1y8",
+    "bannerUrl": "https://image.tmdb.org/t/p/w1280/tlm8UkiQsitc8rSuIAscQDCnP8d.jpg"
+  },
+  {
+    "title": "The Dark Knight",
+    "duration": 152,
+    "price": 400,
+    "releaseDate": "2027-01-03",
+    "description": "When a menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman, James Gordon and Harvey Dent must work together to put an end to the madness.",
+    "poster": "https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
+    "is3D": false,
+    "trailerUrl": "https://www.youtube.com/watch?v=EXeTwQWrcwY",
+    "bannerUrl": "https://image.tmdb.org/t/p/w1280/dqK9Hag1054tghRQSqLSfrkvQnA.jpg"
+  },
+  {
+    "title": "Spider-Man: Across the Spider-Verse",
+    "duration": 140,
+    "price": 400,
+    "releaseDate": "2027-01-06",
+    "description": "After reuniting with Gwen Stacy, Brooklyn's full-time, friendly neighborhood Spider-Man is catapulted across the Multiverse, where he encounters a team of Spider-People charged with protecting its very existence. When the heroes clash on how to handle a new threat, Miles finds himself pitted against the other Spiders and must redefine what it means to be a hero.",
+    "poster": "https://image.tmdb.org/t/p/w500/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
+    "is3D": false,
+    "trailerUrl": "https://www.youtube.com/watch?v=shW9i6k8cB0",
+    "bannerUrl": "https://image.tmdb.org/t/p/w1280/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg"
+  },
+  {
+    "title": "Oppenheimer",
+    "duration": 180,
+    "price": 400,
+    "releaseDate": "2027-01-07",
+    "description": "During World War II, Lt. Gen. Leslie Groves Jr. appoints physicist J. Robert Oppenheimer to lead the top-secret Manhattan Project. Oppenheimer and a team of scientists spend years developing the atomic bomb, forever altering the course of history and plunging him into a fierce moral and political reckoning.",
+    "poster": "https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg",
+    "is3D": false,
+    "trailerUrl": "https://www.youtube.com/watch?v=uYPbbksJxIg",
+    "bannerUrl": "https://image.tmdb.org/t/p/w1280/nb3xI8XI3w4pMVZ38VijbsyBqP4.jpg"
+  },
+  {
+    "title": "Avatar: The Way of Water",
+    "duration": 192,
+    "price": 400,
+    "releaseDate": "2027-01-03",
+    "description": "Set more than a decade after the events of the first film, Jake Sully lives with his newfound family on the extrasolar moon Pandora. When a familiar threat returns to finish what was previously started, Jake must work with Neytiri and the army of the Na'vi race to protect their home and seek refuge with the oceanic Metkayina clan.",
+    "poster": "https://image.tmdb.org/t/p/w500/t6HIqrRAclMCA60NsSmeqe9RmNV.jpg",
+    "is3D": false,
+    "trailerUrl": "https://www.youtube.com/watch?v=d9MyW72ELq0",
+    "bannerUrl": "https://image.tmdb.org/t/p/w1280/s16H6tpK2utvwDtzZ8Qy4qm5Emw.jpg"
+  }
+]
