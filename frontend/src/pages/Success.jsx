@@ -3,6 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { formatDateLabel } from '../utils/dates.js'
 import { apiFetch } from '../utils/api.js'
+import { QRCodeSVG } from 'qrcode.react'
 
 function Success() {
   const [searchParams] = useSearchParams()
@@ -144,6 +145,9 @@ function Success() {
           <p className="mb-1">Amount: Rs. {amount}</p>
           <hr />
           <p className="mb-0 fw-bold">Booking ID: {booking.bookingId}</p>
+          <div className="text-center mt-3">
+            <QRCodeSVG value={state.bookingId} size={120} />
+          </div>
         </div>
       </div>
 
