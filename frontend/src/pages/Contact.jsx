@@ -52,8 +52,8 @@ function Contact() {
           <div className="card p-4 h-100">
             <h5 className="mb-3">Get in touch</h5>
             <p className="mb-2">📧 info@cinenepal.com</p>
-            <p className="mb-2">📞 +977-9800000000</p>
-            <p className="mb-3">📍 Main Road, Nepal</p>
+            <p className="mb-2">📞 +977-9824069049</p>
+            <p className="mb-3">📍 Damak, Jhapa</p>
             <p className="text-muted small mb-0">
               Ticket or payment problem? Send us your booking ID and we will help you.
             </p>
