@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { apiFetch } from '../utils/api.js'
+import OtpForm from '../components/OtpForm.jsx'
 
 const MIN_PASSWORD_LENGTH = 6
 
@@ -10,6 +11,9 @@ function Register() {
   const navigate = useNavigate()
   const location = useLocation()
   const from = location.state?.from || '/'
+  // Kept in the page history, so the code step survives a refresh. Phones often reload
+  // the page when the customer comes back from their email app.
+  const signup = location.state?.signup
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -37,13 +41,32 @@ function Register() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Could not create your account')
 
-      login(data.user, data.token)
-      navigate(from)
+      navigate('/register', { state: { from, signup: data } })
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
     }
+  }
+
+  function handleVerified(data) {
+    login(data.user, data.token)
+    navigate(from, { replace: true })
+  }
+
+  if (signup) {
+    return (
+      <div className="container mt-5" style={{ maxWidth: '420px' }}>
+        <div className="card shadow-sm p-4">
+          <OtpForm
+            key={signup.signupId}
+            signup={signup}
+            onVerified={handleVerified}
+            onBack={() => navigate(-1)}
+          />
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -106,7 +129,7 @@ function Register() {
             />
           </div>
           <button type="submit" className="btn btn-danger w-100" disabled={loading}>
-            {loading ? 'Creating account...' : 'Create account'}
+            {loading ? 'Sending code...' : 'Create account'}
           </button>
         </form>
 

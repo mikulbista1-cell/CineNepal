@@ -10,7 +10,7 @@ Built for IT 352: Project (BIM 6th semester), Faculty of Management, Tribhuvan U
 | Frontend | React 19, React Router, Bootstrap 5, Vite |
 | Backend | Node.js, Express 4 |
 | Database | SQLite (Node's built-in `node:sqlite`) |
-| Login | Email and password (scrypt + JWT) or Google Sign-In |
+| Login | Email and password (scrypt + JWT, sign-up confirmed by an emailed code) or Google Sign-In |
 | Payment | eSewa ePay v2 and Khalti ePayment v2, with a built-in test mode |
 
 ## Run it
@@ -66,7 +66,20 @@ settings need changing when you move to another network. Google Sign-In only wor
 * **Admin:** the first email in `ADMIN_EMAILS`, with the password in `ADMIN_PASSWORD`. The
   password is only read when that account is first created (`admin123` if you leave it empty).
   To change it later, run `npm run admin-password` in `backend`.
-* **Customer:** use *Login → Create an account*.
+* **Customer:** use *Login → Create an account*, then enter the 6-digit code sent to that email.
+  Google Sign-In needs no code, because Google has already verified the email.
+
+## Sign-up emails
+
+Set `SMTP_USER` and `SMTP_PASS` in `backend/.env` and restart the backend. With Gmail:
+
+1. Turn on 2-Step Verification for the Google account that will send the emails.
+2. Make an app password at https://myaccount.google.com/apppasswords.
+3. Put the Gmail address in `SMTP_USER` and the app password in `SMTP_PASS`. Your normal Gmail
+   password does not work here.
+
+Until both are set, codes are printed in the backend terminal instead, so you can still test
+sign-up. Real customers cannot see them there.
 
 ## Test
 
@@ -75,7 +88,7 @@ cd backend
 npm test
 ```
 
-Runs 28 API tests on a temporary in-memory database, so your real data is never touched.
+Runs 33 API tests on a temporary in-memory database, so your real data is never touched.
 
 ## Payment test mode
 
@@ -95,7 +108,7 @@ Open <http://localhost:8080>. To use another address, set `PUBLIC_URL` (for exam
 ## Folders
 
 ```
-backend/src      server.js (routes), db.js (tables), auth.js, showtime.js, esewa.js, khalti.js
+backend/src      server.js (routes), db.js (tables), auth.js, mailer.js, showtime.js, esewa.js, khalti.js
 backend/tests    automated API tests
 backend/docs     API contract and defense study guide
 frontend/src     pages/, components/, utils/, context/

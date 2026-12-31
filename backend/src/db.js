@@ -33,6 +33,20 @@ db.exec(`
     created_at TEXT DEFAULT (datetime('now'))
   );
 
+  -- Sign-ups waiting for their emailed code. They become users once it is confirmed.
+  -- expiresAt and sentAt are in milliseconds.
+  CREATE TABLE IF NOT EXISTS signups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    password TEXT NOT NULL,
+    codeHash TEXT NOT NULL,
+    expiresAt INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    sentAt INTEGER NOT NULL,
+    sendCount INTEGER NOT NULL DEFAULT 1
+  );
+
   CREATE TABLE IF NOT EXISTS movies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -129,6 +143,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments (bookingId);
   CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings (status);
   CREATE INDEX IF NOT EXISTS idx_bookings_created ON bookings (created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_signups_email ON signups (email);
   CREATE INDEX IF NOT EXISTS idx_messages_created ON messages (created_at DESC);
 `)
 

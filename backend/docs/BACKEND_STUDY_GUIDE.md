@@ -4,7 +4,7 @@
 CineNepal uses a **client–server REST API** architecture:
 * **Frontend (React + Vite on `localhost:5173`):** Handles UI, seat selection, and redirecting to payment gateways.
 * **Backend (Node.js + Express on `localhost:5000`):** Enforces all business rules, authentication, pricing, seat locks, and payment verification.
-* **Database (SQLite via Node.js built-in `node:sqlite`):** Single-file relational database (`backend/data/cinenepal.db`) storing `users`, `movies`, `bookings`, `payments`, and `messages`.
+* **Database (SQLite via Node.js built-in `node:sqlite`):** Single-file relational database (`backend/data/cinenepal.db`) storing `users`, `signups`, `movies`, `bookings`, `payments`, and `messages`.
 * **External Services:** Google OAuth (ID token verification), eSewa ePay v2 (sandbox), and Khalti ePayment v2 (sandbox).
 
 ---
@@ -13,11 +13,12 @@ CineNepal uses a **client–server REST API** architecture:
 
 | File | Responsibility | Key Functions / Details |
 | :--- | :--- | :--- |
-| **`src/db.js`** | Database connection, schema creation, safe migrations, and initial seeding. | Uses `DatabaseSync` from `node:sqlite`. Creates 5 tables (`users`, `movies`, `bookings`, `payments`, `messages`), runs `ALTER TABLE` migrations safely, and seeds the movies in `default-movies.json` + 1 admin account if empty. |
+| **`src/db.js`** | Database connection, schema creation, safe migrations, and initial seeding. | Uses `DatabaseSync` from `node:sqlite`. Creates 6 tables (`users`, `signups`, `movies`, `bookings`, `payments`, `messages`), runs `ALTER TABLE` migrations safely, and seeds the movies in `default-movies.json` + 1 admin account if empty. |
 | **`src/auth.js`** | Password hashing, JWT creation/verification, Google ID token verification, and Express middleware. | `hashPassword` / `verifyPassword` (salted `crypto.scryptSync`), `signToken` (JWT), `verifyGoogleToken` (`google-auth-library`), `verifyToken` (checks Bearer token), `isAdmin` (checks admin role or `ADMIN_EMAILS`). |
 | **`src/esewa.js`** | eSewa ePay v2 cryptographic signing and response verification. | Uses Node's `crypto.createHmac('sha256', secretKey)` to sign `total_amount,transaction_uuid,product_code` in Base64, and verifies the Base64 `?data=` payload returned by eSewa. The reply must sign its own status and transaction code. |
 | **`src/showtime.js`** | Show date and time rules. | `getShowError` rejects past shows, unknown showtimes, unreleased movies and dates outside the booking window. Uses Nepal time everywhere. |
-| **`tests/api.test.js`** | 28 automated API tests (`npm test`). | Uses an in-memory database and simulated payments. |
+| **`tests/api.test.js`** | 33 automated API tests (`npm test`). | Uses an in-memory database, simulated payments and a small local mail server. |
+| **`src/mailer.js`** | Sends the sign-up code by email with `nodemailer` (SMTP). | If the `SMTP_*` settings are empty, it prints the code in the terminal instead. |
 | **`src/khalti.js`** | Khalti ePayment v2 initiation and server-to-server lookup. | Sends `Authorization: Key <KHALTI_SECRET_KEY>` to `https://dev.khalti.com/api/v2/epayment/initiate/` (amount in **paisa**, i.e., `NPR * 100`) and verifies via `/epayment/lookup/`. |
 | **`src/server.js`** | Main Express app, CORS, business rules, and all REST API routes. | Pricing engine (`calculateTotal`), 10-minute seat hold logic (`getTakenSeats`), auth routes, movie CRUD, bookings, cancellations, payments, admin stats/refunds/counter bookings, and contact messages. |
 | **`.env`** | Environment secrets and config (excluded from Git via `.gitignore`). | Stores `PORT`, `CORS_ORIGIN`, `JWT_SECRET`, `ADMIN_EMAILS`, `GOOGLE_CLIENT_ID`, and eSewa/Khalti credentials. |
@@ -85,7 +86,10 @@ CineNepal uses a **client–server REST API** architecture:
 > The movie is only hidden (`isActive = 0`, a "soft delete"). Paid tickets and revenue history stay.
 
 **Q11: How did you test the system?**
-> With 28 automated API tests in `backend/tests` using Node's built-in test runner, plus manual testing in the browser. Show them live with `npm test`.
+> With 33 automated API tests in `backend/tests` using Node's built-in test runner, plus manual testing in the browser. Show them live with `npm test`.
+
+**Q12: How does email verification work at sign-up?**
+> `POST /api/auth/register` saves the details in the `signups` table and emails a random 6-digit code. The row is only copied into `users` when `POST /api/auth/register/verify` gets the right code, so an unverified email never has an account. The code is stored as a salted hash, expires after 10 minutes, and stops working after 5 wrong tries. One email can get one code a minute and five an hour, so nobody can guess codes endlessly or flood an inbox. Google users skip this because Google has already verified their email.
 
 ---
 
@@ -94,6 +98,8 @@ If an examiner asks you to modify a rule on the spot during your defense:
 
 * **Change ticket prices (e.g., make 2D Standard Rs. 350):**
   Open `backend/src/server.js` → find `calculateTotal` → update `400 / 500 / 450 / 550` → save (`Ctrl + S`, `node --watch` reloads automatically). Make the same change in `frontend/src/data/prices.js`, which only displays the prices.
+* **Change how long a sign-up code works:**
+  Open `backend/src/server.js` → find `OTP_MINUTES` → change `10` → save. The tries and sending limits are next to it.
 * **Change the 10-minute seat hold (e.g., to 15 minutes):**
   Open `backend/src/server.js` → find `HOLD_MINUTES` near the top → change `10` to `15` → save.
 * **Add a new showtime (e.g., `11:00 PM`) or seat row (e.g., Row `F`):**

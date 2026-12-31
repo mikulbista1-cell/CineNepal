@@ -20,6 +20,7 @@ import {
   parseEsewaAmount,
   fetchEsewaStatus,
 } from './esewa.js'
+import { canSendEmail, sendOtpEmail } from './mailer.js'
 import { initiateKhaltiPayment, lookupKhaltiPayment } from './khalti.js'
 import { VALID_SHOWTIMES, parseShowDateTime, getShowError } from './showtime.js'
 
@@ -92,6 +93,8 @@ const stmtSeatHolders = db.prepare(`
       OR (status = 'pending' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?)
     )
 `)
+const stmtUserIdByEmail = db.prepare('SELECT id FROM users WHERE email = ?')
+const stmtSignupById = db.prepare('SELECT * FROM signups WHERE id = ?')
 const stmtBookingById = db.prepare('SELECT * FROM bookings WHERE bookingId = ?')
 
 let moviesCache = null
@@ -112,8 +115,44 @@ const HOLD_MINUTES = 10
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MIN_PASSWORD_LENGTH = 6
 
+const OTP_MINUTES = 10
+const OTP_MAX_ATTEMPTS = 5
+const OTP_RESEND_SECONDS = 60
+const OTP_MAX_PER_HOUR = 5
+const OTP_SEND_ERROR = 'We could not send the code to this email. Please check the address and try again.'
+const SIGNUP_ENDED_ERROR = 'This sign-up has ended. Please fill in the form again.'
+
 function holdExpiry() {
   return new Date(Date.now() + HOLD_MINUTES * 60 * 1000).toISOString()
+}
+
+function createOtp() {
+  return String(crypto.randomInt(1_000_000)).padStart(6, '0')
+}
+
+function otpExpiry() {
+  return Date.now() + OTP_MINUTES * 60 * 1000
+}
+
+// What the website needs to show the "enter your code" step
+function otpInfo(email) {
+  return { email, emailed: canSendEmail, expiresInMinutes: OTP_MINUTES, resendInSeconds: OTP_RESEND_SECONDS }
+}
+
+// Limits codes per email, so nobody can flood an inbox or keep guessing. Returns null if allowed.
+function getOtpLimitError(email) {
+  const now = Date.now()
+  db.prepare('DELETE FROM signups WHERE sentAt < ?').run(now - 60 * 60 * 1000)
+
+  const { lastSentAt, total } = db
+    .prepare('SELECT MAX(sentAt) AS lastSentAt, SUM(sendCount) AS total FROM signups WHERE email = ?')
+    .get(email)
+  if (!lastSentAt) return null
+  if (total >= OTP_MAX_PER_HOUR) {
+    return 'Too many codes were sent to this email. Please try again in an hour.'
+  }
+  const wait = Math.ceil((lastSentAt + OTP_RESEND_SECONDS * 1000 - now) / 1000)
+  return wait > 0 ? `Please wait ${wait} seconds before asking for another code` : null
 }
 
 function isText(value) {
@@ -326,7 +365,8 @@ app.post('/api/auth/google', async (req, res) => {
   }
 })
 
-app.post('/api/auth/register', (req, res) => {
+// Step 1 of sign-up: check the details and email a code. No account exists yet.
+app.post('/api/auth/register', async (req, res) => {
   const { name, email, password } = req.body
   if (!isText(name) || !isText(email) || !isText(password)) {
     return res.status(400).json({ error: 'Name, email, and password are required' })
@@ -339,24 +379,98 @@ app.post('/api/auth/register', (req, res) => {
   if (password.length < MIN_PASSWORD_LENGTH) {
     return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` })
   }
-  // This form does not prove who owns the email, so it must not hand out admin access
+  // Admin access is only handed out through Google Sign-In
   if (isAdminEmail(normalizedEmail)) {
     return res.status(403).json({ error: 'This email cannot be registered here. Use Google Sign-In.' })
   }
+  if (stmtUserIdByEmail.get(normalizedEmail)) {
+    return res.status(409).json({ error: 'Email is already registered' })
+  }
+  const limitError = getOtpLimitError(normalizedEmail)
+  if (limitError) return res.status(429).json({ error: limitError })
 
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
-  if (existing) {
+  const signupId = crypto.randomUUID()
+  const code = createOtp()
+  // Saved before sending, so two quick requests cannot both pass the limit
+  db.prepare(`
+    INSERT INTO signups (id, name, email, password, codeHash, expiresAt, sentAt) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(signupId, name.trim(), normalizedEmail, hashPassword(password), hashPassword(code), otpExpiry(), Date.now())
+
+  try {
+    await sendOtpEmail(normalizedEmail, code, OTP_MINUTES)
+  } catch (err) {
+    console.error('Could not send the sign-up code:', err.message)
+    db.prepare('DELETE FROM signups WHERE id = ?').run(signupId)
+    return res.status(502).json({ error: OTP_SEND_ERROR })
+  }
+  res.status(202).json({ signupId, ...otpInfo(normalizedEmail) })
+})
+
+// Step 2 of sign-up: the correct code creates the account and logs the customer in
+app.post('/api/auth/register/verify', (req, res) => {
+  const { signupId, code } = req.body
+  if (!isText(signupId) || !isText(code)) {
+    return res.status(400).json({ error: 'Please enter the code from your email' })
+  }
+
+  const signup = stmtSignupById.get(signupId)
+  if (!signup) return res.status(404).json({ error: SIGNUP_ENDED_ERROR })
+  if (signup.expiresAt <= Date.now()) {
+    return res.status(400).json({ error: 'This code has expired. Please ask for a new one.' })
+  }
+  if (signup.attempts >= OTP_MAX_ATTEMPTS) {
+    return res.status(429).json({ error: 'Too many wrong tries. Please ask for a new code.' })
+  }
+
+  if (!verifyPassword(code.trim(), signup.codeHash)) {
+    db.prepare('UPDATE signups SET attempts = attempts + 1 WHERE id = ?').run(signupId)
+    const left = OTP_MAX_ATTEMPTS - signup.attempts - 1
+    return res.status(400).json({
+      error: left > 0
+        ? `That code is not correct. Tries left: ${left}`
+        : 'Too many wrong tries. Please ask for a new code.',
+    })
+  }
+
+  // The email may have been registered (for example with Google) while the code was on its way
+  if (stmtUserIdByEmail.get(signup.email)) {
     return res.status(409).json({ error: 'Email is already registered' })
   }
 
   const role = 'user'
   const result = db.prepare(`
     INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)
-  `).run(name.trim(), normalizedEmail, hashPassword(password), role)
+  `).run(signup.name, signup.email, signup.password, role)
+  db.prepare('DELETE FROM signups WHERE email = ?').run(signup.email)
 
-  const user = { id: Number(result.lastInsertRowid), name: name.trim(), email: normalizedEmail, role }
+  const user = { id: Number(result.lastInsertRowid), name: signup.name, email: signup.email, role }
   const token = signToken(user)
   res.status(201).json({ user, token })
+})
+
+app.post('/api/auth/register/resend', async (req, res) => {
+  const { signupId } = req.body
+  const signup = isText(signupId) && stmtSignupById.get(signupId)
+  if (!signup) return res.status(404).json({ error: SIGNUP_ENDED_ERROR })
+
+  const limitError = getOtpLimitError(signup.email)
+  if (limitError) return res.status(429).json({ error: limitError })
+
+  const code = createOtp()
+  const saveCode = db.prepare(`
+    UPDATE signups SET codeHash = ?, expiresAt = ?, attempts = ?, sentAt = ?, sendCount = ? WHERE id = ?
+  `)
+  saveCode.run(hashPassword(code), otpExpiry(), 0, Date.now(), signup.sendCount + 1, signupId)
+
+  try {
+    await sendOtpEmail(signup.email, code, OTP_MINUTES)
+  } catch (err) {
+    console.error('Could not send the sign-up code:', err.message)
+    // The earlier code stays valid, with the tries it had left
+    saveCode.run(signup.codeHash, signup.expiresAt, signup.attempts, signup.sentAt, signup.sendCount, signupId)
+    return res.status(502).json({ error: OTP_SEND_ERROR })
+  }
+  res.json({ signupId, ...otpInfo(signup.email) })
 })
 
 app.post('/api/auth/login', (req, res) => {

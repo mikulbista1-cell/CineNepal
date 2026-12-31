@@ -2,6 +2,46 @@
 // They use an in-memory database and simulated payments, never your real data.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import net from 'node:net'
+
+// A tiny mail server, so sign-up emails are really sent but never leave this PC
+const mails = []
+let refuseMail = false
+const mailServer = net.createServer((socket) => {
+  let buffer = ''
+  let to = null
+  let inData = false
+  socket.on('error', () => {})
+  socket.write('220 test\r\n')
+  socket.on('data', (chunk) => {
+    buffer += chunk
+    for (;;) {
+      const mark = inData ? '\r\n.\r\n' : '\r\n'
+      const end = buffer.indexOf(mark)
+      if (end < 0) return
+      const text = buffer.slice(0, end)
+      buffer = buffer.slice(end + mark.length)
+      if (inData) {
+        mails.push({ to, code: text.match(/^Subject: (\d{6}) /m)[1] })
+        inData = false
+        socket.write('250 ok\r\n')
+      } else if (text.startsWith('EHLO')) {
+        socket.write('250-test\r\n250 AUTH PLAIN\r\n')
+      } else if (text.startsWith('AUTH')) {
+        socket.write('235 ok\r\n')
+      } else if (text.startsWith('RCPT')) {
+        to = text.match(/<(.+)>/)[1]
+        socket.write(refuseMail ? '550 no such mailbox\r\n' : '250 ok\r\n')
+      } else if (text === 'DATA') {
+        inData = true
+        socket.write('354 go\r\n')
+      } else {
+        socket.write('250 ok\r\n')
+      }
+    }
+  })
+})
+await new Promise((resolve) => mailServer.listen(0, 'localhost', resolve))
 
 Object.assign(process.env, {
   NODE_ENV: 'test',
@@ -13,6 +53,11 @@ Object.assign(process.env, {
   PAYMENT_SIMULATE: 'true',
   ESEWA_PRODUCT_CODE: 'EPAYTEST',
   ESEWA_SECRET_KEY: 'test-esewa-key',
+  SMTP_HOST: 'localhost',
+  SMTP_PORT: String(mailServer.address().port),
+  SMTP_USER: 'cinema@test.com',
+  SMTP_PASS: 'mail-pass',
+  SMTP_FROM: '',
 })
 
 const { default: app } = await import('../src/server.js')
@@ -41,6 +86,19 @@ const statusOf = (id) => db.prepare('SELECT status FROM bookings WHERE bookingId
 const expireHold = (id) =>
   db.prepare("UPDATE bookings SET hold_expires_at = '2020-01-01T00:00:00.000Z' WHERE bookingId = ?").run(id)
 
+const register = (over) => post('/api/auth/register', { name: 'X', password: 'secret1', ...over })
+const verify = (signupId, code) => post('/api/auth/register/verify', { signupId, code })
+const resend = (signupId) => post('/api/auth/register/resend', { signupId })
+const lastCode = (email) => mails.findLast((m) => m.to === email).code
+const wrongCode = (email) => (lastCode(email) === '000000' ? '111111' : '000000')
+const passOneMinute = () => db.exec('UPDATE signups SET sentAt = sentAt - 61000')
+const userExists = (email) => Boolean(db.prepare('SELECT id FROM users WHERE email = ?').get(email))
+
+async function signUp(name, email) {
+  const { body } = await register({ name, email })
+  return (await verify(body.signupId, lastCode(email))).body.token
+}
+
 async function startEsewa(bookingId, token) {
   const { body } = await post('/api/esewa/initiate', { bookingId }, token)
   const { total_amount: totalAmount, transaction_uuid: transactionUuid } = body.fields
@@ -60,23 +118,33 @@ before(async () => {
   await new Promise((resolve) => server.once('listening', resolve))
   base = `http://localhost:${server.address().port}`
   admin = (await post('/api/auth/login', { email: 'admin@test.com', password: 'admin-pass' })).body.token
-  ram = (await post('/api/auth/register', { name: 'Ram', email: 'ram@test.com', password: 'secret1' })).body.token
-  sita = (await post('/api/auth/register', { name: 'Sita', email: 'sita@test.com', password: 'secret1' })).body.token
+  ram = await signUp('Ram', 'ram@test.com')
+  sita = await signUp('Sita', 'sita@test.com')
 })
-after(() => server.close())
+after(() => {
+  server.close()
+  mailServer.close()
+})
 beforeEach(() => db.exec('DELETE FROM payments; DELETE FROM bookings; UPDATE movies SET isActive = 1'))
 
 // ─── Accounts ────────────────────────────────────────────
-test('TC01 register then log in', async () => {
-  const user = { name: 'Hari', email: 'Hari@Test.com', password: 'secret1' }
-  assert.equal((await post('/api/auth/register', user)).status, 201)
-  const login = await post('/api/auth/login', { email: 'hari@test.com', password: 'secret1' })
-  assert.equal(login.status, 200)
-  assert.equal(login.body.user.role, 'user')
+test('TC01 register, confirm the emailed code, then log in', async () => {
+  const started = await register({ name: 'Hari', email: 'Hari@Test.com' })
+  assert.equal(started.status, 202)
+  assert.equal(started.body.token, undefined)
+  const login = () => post('/api/auth/login', { email: 'hari@test.com', password: 'secret1' })
+  assert.equal((await login()).status, 401, 'no account before the code is confirmed')
+
+  const code = lastCode('hari@test.com')
+  const done = await verify(started.body.signupId, code)
+  assert.equal(done.status, 201)
+  assert.equal((await api('GET', '/api/bookings/mine', { token: done.body.token })).status, 200)
+  assert.equal((await login()).body.user.role, 'user')
+  assert.equal((await verify(started.body.signupId, code)).status, 404, 'a code works only once')
 })
 
 test('TC02 registration rejects bad input and repeated emails', async () => {
-  const reg = (over) => post('/api/auth/register', { name: 'X', email: 'x@test.com', password: 'secret1', ...over })
+  const reg = (over) => register({ email: 'x@test.com', ...over })
   assert.equal((await reg({ email: 'not-an-email' })).status, 400)
   assert.equal((await reg({ password: '123' })).status, 400)
   assert.equal((await reg({ email: { a: 1 } })).status, 400)
@@ -310,4 +378,74 @@ test('TC28 the test payment page escapes input and refuses outside addresses', a
   assert.ok(!(await (await pay()).text()).includes('<script>'))
   assert.equal((await pay({ success_url: 'http://evil.example/' })).status, 400)
   assert.equal((await pay({ failure_url: 'javascript:alert(1)' })).status, 400)
+})
+
+// ─── Email codes ─────────────────────────────────────────
+test('TC29 five wrong codes block the code until a new one is sent', async () => {
+  const email = 'guess@test.com'
+  const { signupId } = (await register({ email })).body
+  const wrong = wrongCode(email)
+  for (let i = 0; i < 5; i++) assert.equal((await verify(signupId, wrong)).status, 400)
+  const oldCode = lastCode(email)
+  assert.equal((await verify(signupId, oldCode)).status, 429, 'even the right code is refused now')
+  assert.equal(userExists(email), false)
+
+  passOneMinute()
+  assert.equal((await resend(signupId)).status, 200)
+  assert.equal((await verify(signupId, lastCode(email))).status, 201)
+})
+
+test('TC30 an expired code is refused and a new one works', async () => {
+  const email = 'slow@test.com'
+  const { signupId } = (await register({ email })).body
+  passOneMinute()
+  db.prepare('UPDATE signups SET expiresAt = ? WHERE id = ?').run(Date.now() - 1, signupId)
+  assert.equal((await verify(signupId, lastCode(email))).status, 400)
+  assert.equal(userExists(email), false)
+  assert.equal((await resend(signupId)).status, 200)
+  assert.equal((await verify(signupId, lastCode(email))).status, 201)
+})
+
+test('TC31 one email gets one code a minute and five an hour', async () => {
+  const email = 'flood@test.com'
+  const { signupId } = (await register({ email })).body
+  assert.equal((await resend(signupId)).status, 429)
+  assert.equal((await register({ email })).status, 429, 'filling the form again is no way around it')
+  for (let i = 0; i < 4; i++) {
+    passOneMinute()
+    assert.equal((await resend(signupId)).status, 200)
+  }
+  passOneMinute()
+  assert.equal((await resend(signupId)).status, 429)
+  assert.equal((await register({ email })).status, 429)
+  assert.equal(mails.filter((m) => m.to === email).length, 5)
+})
+
+test('TC32 a code only confirms the sign-up it was sent for', async () => {
+  const email = 'mine@test.com'
+  const stranger = (await register({ email, password: 'stranger' })).body.signupId
+  passOneMinute()
+  const owner = (await register({ email, password: 'owner-pass' })).body.signupId
+  const code = lastCode(email)
+  if (code !== mails.filter((m) => m.to === email)[0].code) {
+    assert.equal((await verify(stranger, code)).status, 400)
+  }
+  assert.equal((await verify(owner, code)).status, 201)
+  assert.equal((await post('/api/auth/login', { email, password: 'stranger' })).status, 401)
+  assert.equal((await post('/api/auth/login', { email, password: 'owner-pass' })).status, 200)
+})
+
+test('TC33 a failed email is reported and can be tried again at once', async () => {
+  const email = 'typo@test.com'
+  refuseMail = true
+  assert.equal((await register({ email })).status, 502)
+  refuseMail = false
+  const { signupId } = (await register({ email })).body
+
+  // A resend that fails leaves the first code working
+  passOneMinute()
+  refuseMail = true
+  assert.equal((await resend(signupId)).status, 502)
+  refuseMail = false
+  assert.equal((await verify(signupId, lastCode(email))).status, 201)
 })

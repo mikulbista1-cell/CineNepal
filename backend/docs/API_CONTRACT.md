@@ -30,9 +30,13 @@
 | Method | Endpoint | Auth | Body / Response |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/auth/google` | Public | **Body:** `{ credential }` (or `{ idToken }`) → **200:** `{ user, token }` |
-| `POST` | `/api/auth/register` | Public | **Body:** `{ name, email, password }` → **201:** `{ user, token }`. Password needs 6+ characters. Emails in `ADMIN_EMAILS` get `403` (they must use Google). |
+| `POST` | `/api/auth/register` | Public | **Body:** `{ name, email, password }` → emails a 6-digit code, **202:** `{ signupId, email, emailed, expiresInMinutes, resendInSeconds }`. No account exists yet. `emailed` is `false` when SMTP is not set up and the code was printed in the backend terminal. Password needs 6+ characters. Emails in `ADMIN_EMAILS` get `403` (they must use Google). `409` if already registered, `429` if a code was sent too recently, `502` if the email could not be sent. |
+| `POST` | `/api/auth/register/verify` | Public | **Body:** `{ signupId, code }` → creates the account, **201:** `{ user, token }`. `400` wrong or expired code, `404` unknown sign-up, `429` after 5 wrong tries. |
+| `POST` | `/api/auth/register/resend` | Public | **Body:** `{ signupId }` → sends a new code and cancels the old one, **200:** same shape as `register` |
 | `POST` | `/api/auth/login` | Public | **Body:** `{ email, password }` → **200:** `{ user, token }` |
 | `GET` | `/api/auth/me` | JWT | **200:** `{ user }` |
+
+*Codes work for 10 minutes. One email can get one code a minute and five an hour.*
 
 *Admins are determined by matching `email` against `ADMIN_EMAILS` in `.env` (or `role === 'admin'`).*
 
